@@ -308,3 +308,100 @@ describe('ConflictResolver — merge', () => {
         assert.deepEqual(calls, []);
     });
 });
+
+describe('ConflictResolver — both-created auto-merge', () => {
+    function mergingBothCreated(drive: DriveIO, autoMergeBothCreated: boolean): ConflictResolver {
+        return new ConflictResolver(
+            drive,
+            { policy: 'merge', deviceName: 'laptop', keepConflictCopies: true, autoMergeBothCreated },
+            SILENT,
+            () => WHEN,
+        );
+    }
+
+    function bothCreated(overrides: Partial<ConflictContext> = {}): ConflictContext {
+        return context({ reason: 'both-created', base: undefined, ...overrides });
+    }
+
+    const morning = '---\ntitle: 2026-09-18\n---\n- morning coffee\n';
+    const morningAndEvening = '---\ntitle: 2026-09-18\n---\n- morning coffee\n- evening walk\n';
+
+    it('keeps both when the flag is off, even though one side only adds lines', async () => {
+        const { drive, calls } = stubDrive({ revisions: { 'rev-2': morningAndEvening } });
+
+        const result = await mergingBothCreated(drive, false).resolve(
+            bothCreated({ readLocalText: async () => morning }),
+        );
+
+        assert.equal(result.action, 'keep-both');
+        assert.deepEqual(calls, []);
+    });
+
+    it('takes the longer note when one side only adds lines at the end', async () => {
+        const { drive, calls } = stubDrive({ revisions: { 'rev-2': morningAndEvening } });
+
+        const result = await mergingBothCreated(drive, true).resolve(
+            bothCreated({ readLocalText: async () => morning }),
+        );
+
+        assert.equal(result.action, 'take-merged');
+        assert.equal(
+            new TextDecoder().decode((result as Extract<Resolution, { action: 'take-merged' }>).content),
+            morningAndEvening,
+        );
+        // Only the decided remote revision is fetched; there is no ancestor.
+        assert.deepEqual(calls, ['revision:rev-2']);
+    });
+
+    it('keeps both when the additions diverge', async () => {
+        const { drive } = stubDrive({ revisions: { 'rev-2': `${morning}- remote plan\n` } });
+
+        const result = await mergingBothCreated(drive, true).resolve(
+            bothCreated({ readLocalText: async () => `${morning}- local plan\n` }),
+        );
+
+        assert.equal(result.action, 'keep-both');
+    });
+
+    it('defers under the manual policy even with the flag on', async () => {
+        const { drive, calls } = stubDrive({ revisions: { 'rev-2': morningAndEvening } });
+        const manual = new ConflictResolver(
+            drive,
+            { policy: 'manual', deviceName: 'laptop', keepConflictCopies: true, autoMergeBothCreated: true },
+            SILENT,
+            () => WHEN,
+        );
+
+        const result = await manual.resolve(bothCreated({ readLocalText: async () => morning }));
+
+        assert.equal(result.action, 'defer');
+        assert.deepEqual(calls, []);
+    });
+
+    it('leaves the both-modified three-way merge unchanged with the flag on', async () => {
+        const ancestor = 'line one\nline two\nline three';
+        const { drive } = stubDrive({
+            revisions: { 'rev-1': ancestor, 'rev-2': 'line one\nline two\nLINE THREE' },
+        });
+
+        const result = await mergingBothCreated(drive, true).resolve(
+            context({ readLocalText: async () => 'LINE ONE\nline two\nline three' }),
+        );
+
+        assert.equal(result.action, 'take-merged');
+        assert.equal(
+            new TextDecoder().decode((result as Extract<Resolution, { action: 'take-merged' }>).content),
+            'LINE ONE\nline two\nLINE THREE',
+        );
+    });
+
+    it('keeps both when the remote revision is no longer on Drive', async () => {
+        const { drive } = stubDrive();
+
+        const result = await mergingBothCreated(drive, true).resolve(
+            bothCreated({ readLocalText: async () => morning }),
+        );
+
+        assert.equal(result.action, 'keep-both');
+    });
+});

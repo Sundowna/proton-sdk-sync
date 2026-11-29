@@ -1,5 +1,6 @@
 import type { Logger } from '../util/logger';
 import type { DriveIO } from './drive';
+import { mergeBothCreated } from './bothCreated';
 import { isTextPath } from './media';
 import { mergeThreeWay } from './merge';
 import { conflictCopyPath } from './paths';
@@ -50,6 +51,15 @@ export type ResolverOptions = {
      * them by name, so a copy beside one is a file nothing would ever open.
      */
     keepLosingSide?: boolean;
+    /**
+     * Whether the `merge` policy may combine two notes that were created
+     * independently at the same path, when one only adds lines at the end of
+     * the other (see `mergeBothCreated`). Off by default: without a common
+     * base any such combination is a guess, and only this safe subset is
+     * attempted. Only the `merge` policy consults it; every other policy
+     * keeps its explicit meaning.
+     */
+    autoMergeBothCreated?: boolean;
 };
 
 /**
@@ -104,6 +114,10 @@ export class ConflictResolver {
                 return this.byModificationTime(context);
 
             case 'merge': {
+                const bothCreated = await this.tryBothCreatedMerge(context);
+                if (bothCreated) {
+                    return bothCreated;
+                }
                 const merged = await this.tryMerge(context);
                 if (merged) {
                     return merged;
@@ -148,6 +162,59 @@ export class ConflictResolver {
             return this.keepBoth(context);
         }
         return localTime > remoteTime ? this.oneSided('local', context) : this.oneSided('remote', context);
+    }
+
+    /**
+     * Combine two notes that appeared independently at the same path, when one
+     * only adds lines at the end of the other. Only for the `merge` policy
+     * with the `autoMergeBothCreated` switch on; every other policy, and the
+     * flag being off, returns null so the caller falls through to its usual
+     * behavior.
+     *
+     * There is no common ancestor here — neither side was ever synced — so no
+     * base is fetched and the three-way merge is never consulted. Refusals
+     * (divergent frontmatter, edits in the middle, an unreadable revision)
+     * return null and the caller keeps both copies.
+     */
+    private async tryBothCreatedMerge(context: ConflictContext): Promise<Resolution | null> {
+        const { path, local, remote } = context;
+        if (this.options.autoMergeBothCreated !== true || context.reason !== 'both-created' || !remote) {
+            return null;
+        }
+        // The size and text gate, before anything is downloaded.
+        if (!isMergeable(path, local, remote)) {
+            return null;
+        }
+
+        let remoteText: string | null;
+        let localText: string;
+        try {
+            // The revision the conflict was found on, not whatever is active
+            // by now, so the merge sees the version it decided on.
+            const remoteBytes = await this.drive.downloadRevision(remote.revisionUid);
+            remoteText = decodeUtf8(remoteBytes);
+            localText = await context.readLocalText();
+        } catch (error) {
+            this.logger.info(`Could not fetch the independently created copies of "${path}" to merge them`, error);
+            return null;
+        }
+
+        if (remoteText === null) {
+            // A note saved in a legacy encoding has no replacement character
+            // in the file: decoding it with the errors smoothed over would
+            // merge U+FFFD into the text and write that back. Both copies stay.
+            this.logger.info(`Could not merge "${path}": it is not UTF-8 text; keeping both versions`);
+            return null;
+        }
+
+        const result = mergeBothCreated(path, localText, remoteText);
+        if (!result.merged) {
+            this.logger.info(`Could not merge "${path}" (${result.reason}); keeping both versions`);
+            return null;
+        }
+
+        this.logger.info(`Merged independently created copies of "${path}" (${result.reason})`);
+        return { action: 'take-merged', content: new TextEncoder().encode(result.text).buffer };
     }
 
     /**
