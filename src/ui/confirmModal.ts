@@ -51,9 +51,6 @@ export class ConfirmModal extends Modal {
                         button.setDisabled(false);
                     }
                 });
-                if (this.options.destructive === true) {
-                    button.setDestructive();
-                }
                 return button;
             });
     }
