@@ -199,6 +199,19 @@ describe('buildConflictInbox', () => {
         );
     });
 
+    it('still calls a copy an orphan when only its history entry mentions the note', () => {
+        const copy = conflictCopyPath('Notes/Gone.md', 'laptop', new Date(2026, 8, 30, 14, 5));
+        const groups = buildConflictInbox(
+            source({
+                history: [record({ path: 'Notes/Gone.md', copyPath: copy, time: 2000 })],
+                files: [{ path: copy, size: 5, mtime: 4000 }],
+            }),
+        );
+        assert.equal(groups[0].noteExists, false);
+        assert.equal(groups[0].status, 'orphan');
+        assert.equal(groups[0].copies[0].originalExists, false);
+    });
+
     it('folds a copy with a cut-to-fit name under the real note', () => {
         const note = `Deep/${'N'.repeat(240)}.md`;
         const copy = conflictCopyPath(note, 'laptop', new Date(2026, 8, 30, 14, 5));

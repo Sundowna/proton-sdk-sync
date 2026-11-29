@@ -56,19 +56,6 @@ type GroupDraft = {
 export function buildConflictInbox(source: InboxSource): InboxGroup[] {
     const ignored = source.isIgnored ?? (() => false);
     const groups = new Map<string, GroupDraft>();
-    // Every path on screen, so a copy whose name was cut to fit beside the
-    // suffix can still find the note it belongs to; see `isConflictCopyOf`.
-    const knownNotes = new Set<string>();
-    for (const entry of source.pending) {
-        if (!ignored(entry.path)) {
-            knownNotes.add(entry.path);
-        }
-    }
-    for (const record of source.history) {
-        if (!ignored(record.path)) {
-            knownNotes.add(record.path);
-        }
-    }
 
     const draftFor = (notePath: string): GroupDraft => {
         let draft = groups.get(notePath);
@@ -181,9 +168,7 @@ export function buildConflictInbox(source: InboxSource): InboxGroup[] {
             // the list never merges two notes that only share a prefix.
             copy.originalExists =
                 noteExists ||
-                [...knownNotes, ...present].some(
-                    (candidate) => candidate !== copy.path && isConflictCopyOf(copy.path, candidate),
-                );
+                [...present].some((candidate) => candidate !== copy.path && isConflictCopyOf(copy.path, candidate));
         }
         draft.copies.sort((a, b) => copyRecency(b) - copyRecency(a) || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
         const devices = [...new Set(draft.copies.map((copy) => copy.device).filter((device): device is string => device !== null))].sort(
