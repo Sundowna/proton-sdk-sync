@@ -597,6 +597,15 @@ export class ProtonDriveSyncSettingsTab extends PluginSettingTab {
                     control: { type: 'text', key: 'deviceName' },
                 },
                 {
+                    name: 'Combine notes created twice',
+                    desc:
+                        'When both devices create the same note and one version only adds text at the end, keep the longer ' +
+                        'version instead of making a conflict copy. Applies to Markdown notes with identical frontmatter ' +
+                        'and the merge policy; anything else still waits in the conflict inbox. Off by default.',
+                    aliases: ['daily note', 'both created', 'auto merge'],
+                    control: { type: 'toggle', key: 'autoMergeBothCreated' },
+                },
+                {
                     name: 'Simultaneous transfers',
                     desc:
                         'At most this many uploads and downloads at once. The plugin starts at three, goes up while ' +
