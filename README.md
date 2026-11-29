@@ -41,7 +41,17 @@ On top of that codebase, the fork adds:
   edit it missed from an edit it made. Only a genuine double edit is reported.
 - **Conflicts are recoverable.** You choose per conflict — this device, Drive,
   or both — and the losing side is kept as a conflict copy, so nothing is
-  silently thrown away.
+  silently thrown away. **Review conflicts** opens an inbox with three tabs:
+  waiting files, conflict copies (including ones made on another device), and
+  a searchable history.
+- **Daily notes created twice can merge.** When both devices create the same
+  note and one body is a prefix of the other, the longer version wins without
+  a conflict copy. Off by default; turn on “Combine notes created twice” in
+  Advanced.
+- **Plugin code is a separate switch.** Plugin folders are most of a real
+  vault's bytes and are executable; keep them local per device if you prefer.
+  Their settings (`data.json`) can still sync. In a vault shared with other
+  people, plugin code always stays local.
 - **Version history.** Look at earlier versions of a note on Drive, compare
   them with what you have, and restore one.
 - **Selective sync.** Exclude paths by glob, skip large files, and hold syncing
