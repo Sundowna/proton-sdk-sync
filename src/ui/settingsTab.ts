@@ -459,7 +459,7 @@ export class ProtonDriveSyncSettingsTab extends PluginSettingTab {
                     desc:
                         'Code (`main.js`, `styles.css`, `manifest.json`) for installed plugins. ' +
                         'Off keeps each device’s plugin versions independent, so each device updates its own ' +
-                        'plugins; settings can still sync.',
+                        'plugins; settings can still sync. In a vault shared with other people, plugin code always stays local.',
                     aliases: ['plugin code'],
                     visible: this.plugin.settings.syncObsidianConfig,
                     control: { type: 'toggle', key: 'syncPluginCode' },

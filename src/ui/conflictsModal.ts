@@ -40,6 +40,7 @@ export class ConflictsModal extends Modal {
     private groups: InboxGroup[] = [];
     private pendingByPath = new Map<string, ConflictInfo>();
     private listEl: HTMLElement | null = null;
+    private countsEl: HTMLElement | null = null;
     private vaultRefs: EventRef[] = [];
     /** What each listed file looked like when the list was built; see {@link fresh}. */
     private snapshot = new Map<string, { size: number; mtime: number }>();
@@ -89,7 +90,7 @@ export class ConflictsModal extends Modal {
         this.snapshot = new Map(files.map((file) => [file.path, { size: file.size, mtime: file.mtime }]));
 
         const counts = inboxCounts(this.groups);
-        contentEl.createEl('p', {
+        this.countsEl = contentEl.createEl('p', {
             cls: 'proton-sdk-sync-muted pss-conflict-counts',
             text: `${counts.waiting} waiting on you · ${counts.copies} conflict ${counts.copies === 1 ? 'copy' : 'copies'} · ${counts.history} settled`,
         });
@@ -129,6 +130,18 @@ export class ConflictsModal extends Modal {
         return (path) => filter.isExcludedWithAncestors(path);
     }
 
+    /** Keep the header in step with the filtered list, not only the full vault. */
+    private updateCounts(groups: readonly InboxGroup[], filtered = false): void {
+        if (!this.countsEl) {
+            return;
+        }
+        const counts = inboxCounts(groups);
+        this.countsEl.setText(
+            `${counts.waiting} waiting on you · ${counts.copies} conflict ${counts.copies === 1 ? 'copy' : 'copies'} · ` +
+                `${counts.history} settled${filtered ? ' in view' : ''}`,
+        );
+    }
+
     private renderList(): void {
         const listEl = this.listEl;
         if (!listEl) {
@@ -136,6 +149,7 @@ export class ConflictsModal extends Modal {
         }
         listEl.empty();
         if (this.groups.length === 0) {
+            this.updateCounts([]);
             listEl.createEl('p', {
                 cls: 'pss-conflict-empty',
                 text:
@@ -152,6 +166,7 @@ export class ConflictsModal extends Modal {
                 group.notePath.toLowerCase().includes(needle) ||
                 group.devices.some((device) => device.toLowerCase().includes(needle)),
         );
+        this.updateCounts(shown, needle !== '');
         if (shown.length === 0) {
             listEl.createEl('p', {
                 cls: 'pss-conflict-empty',
@@ -202,12 +217,17 @@ export class ConflictsModal extends Modal {
 
     private renderPendingEntry(container: HTMLElement, path: string, conflict: ConflictInfo): void {
         const setting = new Setting(container).setName(path).setDesc(PENDING_REASON_TEXT[conflict.reason]);
+        setting.settingEl.addClass('pss-conflict-pending');
         if (isTextPath(path)) {
             setting.addButton((button) =>
                 button
                     .setButtonText('Compare')
                     .setTooltip('Show what differs between this device and Drive')
-                    .onClick(() => compareWithDrive(this.plugin, path, () => this.render())),
+                    .onClick(() => {
+                        if (this.fresh(path)) {
+                            compareWithDrive(this.plugin, path, () => this.render());
+                        }
+                    }),
             );
         }
         setting
@@ -216,6 +236,9 @@ export class ConflictsModal extends Modal {
                     .setButtonText('Keep both')
                     .setCta()
                     .onClick(async () => {
+                        if (!this.fresh(path)) {
+                            return;
+                        }
                         try {
                             await this.settle(path, 'keep-both');
                         } catch (error) {
@@ -241,6 +264,9 @@ export class ConflictsModal extends Modal {
 
     /** Ask before dropping a version, since a click here writes; see {@link confirmOneSided}. */
     private confirm(path: string, choice: OneSidedChoice): void {
+        if (!this.fresh(path)) {
+            return;
+        }
         new ConfirmModal(this.app, {
             ...confirmOneSided(path, choice),
             run: () => this.settle(path, choice),
@@ -255,6 +281,9 @@ export class ConflictsModal extends Modal {
      * A failure is thrown, for the confirmation to report and stay open on.
      */
     private async settle(path: string, policy: 'keep-both' | OneSidedChoice): Promise<void> {
+        if (!this.fresh(path)) {
+            return;
+        }
         try {
             if (policy === 'keep-both') {
                 await getRuntime().engine.resolveConflict(path, policy);
@@ -297,17 +326,23 @@ export class ConflictsModal extends Modal {
         if (group.pending) {
             return 'waiting on you';
         }
+        if (!group.noteExists && group.copies.some((copy) => copy.originalExists)) {
+            return 'the note’s name was shortened; check which note this belongs to';
+        }
         return group.noteExists ? 'the note is still in the vault' : 'the note is no longer in the vault';
     }
 
     private renderCopy(container: HTMLElement, group: InboxGroup, copy: InboxCopy): void {
         const when = copy.when !== null ? copy.when.toLocaleString() : new Date(copy.mtime).toLocaleString();
+        const shortened = !group.noteExists && copy.originalExists;
         const setting = new Setting(container)
             .setName(`${basename(copy.path)} · ${copy.device ?? 'unknown device'} · ${when}`)
             .setDesc(
-                copy.originalExists
-                    ? 'A version of the note above. Comparing shows what differs; trashing keeps it recoverable.'
-                    : 'The note is gone, so this copy is all that is left of it.',
+                shortened
+                    ? 'The note’s name was shortened to fit; check which note this belongs to.'
+                    : copy.originalExists
+                      ? 'A version of the note above. Comparing shows what differs; trashing keeps it recoverable.'
+                      : 'The note is gone, so this copy is all that is left of it.',
             );
         setting.settingEl.addClass('pss-conflict-copy');
         if (isTextPath(group.notePath) && isTextPath(copy.path)) {
@@ -405,11 +440,18 @@ export class ConflictsModal extends Modal {
         }).open();
     }
 
-    /** Remove one history entry; the files are never touched. */
-    private async forget(record: ConflictRecord): Promise<void> {
-        await getRuntime().conflictHistory.remove(record);
-        new Notice(`Removed "${record.path}" from the history. The files are untouched.`);
-        this.render();
+    /** Remove one history entry; the files are never touched. Ask first. */
+    private forget(record: ConflictRecord): void {
+        new ConfirmModal(this.app, {
+            title: 'Remove this entry from the history?',
+            text: `"${record.path}" leaves the list of settled conflicts. The note and any conflict copy stay where they are.`,
+            action: 'Remove',
+            run: async () => {
+                await getRuntime().conflictHistory.remove(record);
+                new Notice(`Removed "${record.path}" from the history. The files are untouched.`);
+                this.render();
+            },
+        }).open();
     }
 
     // -- history -----------------------------------------------------------
@@ -430,9 +472,18 @@ export class ConflictsModal extends Modal {
 
         const heading = new Setting(container).setName('History').setHeading();
         heading.addButton((button) =>
-            button.setButtonText('Clear history').onClick(async () => {
-                await getRuntime().conflictHistory.clear();
-                this.render();
+            button.setButtonText('Clear history').onClick(() => {
+                new ConfirmModal(this.app, {
+                    title: 'Clear the settled-conflict history?',
+                    text:
+                        'Removes every entry from the list of conflicts this device has seen. ' +
+                        'The notes and conflict copies themselves are not touched.',
+                    action: 'Clear history',
+                    run: async () => {
+                        await getRuntime().conflictHistory.clear();
+                        this.render();
+                    },
+                }).open();
             }),
         );
 
@@ -477,8 +528,8 @@ export class ConflictsModal extends Modal {
             button
                 .setIcon('x')
                 .setTooltip('Remove from history')
-                .onClick(async () => {
-                    await this.forget(record);
+                .onClick(() => {
+                    this.forget(record);
                 }),
         );
     }
