@@ -2,7 +2,7 @@ import { App, Modal, Notice, Platform, Setting, type EventRef } from 'obsidian';
 
 import type ProtonDriveSyncPlugin from '../main';
 import type { ConflictRecord } from '../sync/conflictHistory';
-import { buildConflictInbox, type InboxCopy, type InboxGroup } from '../sync/conflictInbox';
+import { buildConflictInbox, inboxCounts, type InboxCopy, type InboxGroup } from '../sync/conflictInbox';
 import { isTextPath } from '../sync/media';
 import { basename, PathFilter } from '../sync/paths';
 import type { ConflictInfo, ConflictReason } from '../sync/types';
@@ -88,12 +88,10 @@ export class ConflictsModal extends Modal {
         });
         this.snapshot = new Map(files.map((file) => [file.path, { size: file.size, mtime: file.mtime }]));
 
-        const waiting = this.groups.filter((group) => group.pending).length;
-        const copies = this.groups.reduce((total, group) => total + group.copies.length, 0);
-        const history = this.groups.reduce((total, group) => total + group.records.length, 0);
+        const counts = inboxCounts(this.groups);
         contentEl.createEl('p', {
             cls: 'proton-sdk-sync-muted pss-conflict-counts',
-            text: `${waiting} waiting on you · ${copies} conflict ${copies === 1 ? 'copy' : 'copies'} · ${history} settled`,
+            text: `${counts.waiting} waiting on you · ${counts.copies} conflict ${counts.copies === 1 ? 'copy' : 'copies'} · ${counts.history} settled`,
         });
 
         const search = new Setting(contentEl);

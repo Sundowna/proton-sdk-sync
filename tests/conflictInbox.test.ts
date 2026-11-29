@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { buildConflictInbox, type InboxSource } from '../src/sync/conflictInbox';
+import { buildConflictInbox, inboxCounts, type InboxSource } from '../src/sync/conflictInbox';
 import type { ConflictRecord } from '../src/sync/conflictHistory';
 import { conflictCopyPath } from '../src/sync/paths';
 
@@ -219,6 +219,24 @@ describe('buildConflictInbox', () => {
         assert.equal(groups[0].noteExists, true);
         assert.equal(groups[0].status, 'copy-present');
         assert.equal(groups[0].copies[0].originalExists, true);
+    });
+
+    it('counts only history entries the History section shows', () => {
+        const copy = conflictCopyPath('Notes/Plan.md', 'laptop', new Date(2026, 8, 30, 14, 5));
+        const groups = buildConflictInbox(
+            source({
+                pending: [{ path: 'Notes/Waiting.md', conflict: CONFLICT }],
+                history: [
+                    record({ path: 'Notes/Plan.md', copyPath: copy, time: 2000 }),
+                    record({ path: 'Notes/Settled.md', outcome: 'merged', time: 3000 }),
+                ],
+                files: [
+                    { path: 'Notes/Plan.md', size: 1, mtime: 1000 },
+                    { path: copy, size: 1, mtime: 2000 },
+                ],
+            }),
+        );
+        assert.deepEqual(inboxCounts(groups), { waiting: 1, copies: 1, history: 1 });
     });
 
     it('does not mutate its inputs', () => {

@@ -221,3 +221,23 @@ export function buildConflictInbox(source: InboxSource): InboxGroup[] {
 function copyRecency(copy: { when: Date | null; mtime: number }): number {
     return copy.when !== null ? copy.when.getTime() : copy.mtime;
 }
+
+/**
+ * The three numbers in the inbox header. `history` counts only records the
+ * History section actually shows: a record whose copy is still on disk is
+ * represented by that copy above, and counting it again made the header say
+ * "4 settled" over a section with one entry.
+ */
+export function inboxCounts(groups: readonly InboxGroup[]): { waiting: number; copies: number; history: number } {
+    const live = new Set(groups.flatMap((group) => group.copies.map((copy) => copy.path)));
+    return {
+        waiting: groups.filter((group) => group.pending).length,
+        copies: live.size,
+        history: groups.reduce(
+            (total, group) =>
+                total +
+                group.records.filter((record) => record.copyPath === undefined || !live.has(record.copyPath)).length,
+            0,
+        ),
+    };
+}
