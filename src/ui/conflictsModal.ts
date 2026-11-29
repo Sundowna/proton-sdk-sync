@@ -449,6 +449,7 @@ export class ConflictsModal extends Modal {
                 `"${path}" goes to the trash, where it can still be restored. ` +
                 'The note itself is left alone, and the history entry stays.',
             action: 'Move to trash',
+            icon: 'trash-2',
             destructive: true,
             run: async () => {
                 // The confirmation takes a moment; refuse a file that moved on.
@@ -492,6 +493,7 @@ export class ConflictsModal extends Modal {
             title: 'Remove this entry from the history?',
             text: `"${record.path}" leaves the list of settled conflicts. The note and any conflict copy stay where they are.`,
             action: 'Remove',
+            icon: 'eraser',
             run: async () => {
                 await getRuntime().conflictHistory.remove(record);
                 new Notice(`Removed "${record.path}" from the history. The files are untouched.`);
@@ -518,6 +520,7 @@ export class ConflictsModal extends Modal {
                             'Removes every entry from the list of conflicts this device has seen. ' +
                             'The notes and conflict copies themselves are not touched.',
                         action: 'Clear history',
+                        icon: 'trash-2',
                         destructive: true,
                         run: async () => {
                             await getRuntime().conflictHistory.clear();
