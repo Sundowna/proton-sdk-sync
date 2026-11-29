@@ -58,6 +58,7 @@ export class ConflictsModal extends Modal {
 
     override onOpen(): void {
         this.setTitle('Sync conflicts');
+        this.modalEl.addClass('pss-conflicts-modal');
         // A copy made elsewhere only appears once the vault sees the file.
         this.vaultRefs.push(
             this.app.vault.on('create', () => this.render()),

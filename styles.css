@@ -794,14 +794,31 @@ button.proton-sdk-sync-version:hover {
     border-bottom-color: var(--text-accent);
 }
 
+/* The inbox carries five actions per row; the default modal width wraps them
+   onto two lines. Give it room on desktop and still leave a margin on phones. */
+.modal.pss-conflicts-modal {
+    width: min(760px, 92vw);
+    max-width: 92vw;
+}
+
 /* An icon on every action makes the buttons easier to tell apart than a row
-   of identically shaped labels. */
+   of identically shaped labels. Keep them compact: a wrapped row should read
+   as one group, not as buttons spread across the whole dialog. */
+.pss-conflict-pending .setting-item-control,
+.pss-conflict-copy .setting-item-control,
+.pss-conflict-record .setting-item-control {
+    justify-content: flex-start;
+    gap: var(--size-2-1);
+}
+
 .pss-conflict-pending .setting-item-control button,
 .pss-conflict-copy .setting-item-control button,
 .pss-conflict-record .setting-item-control button {
+    flex: 0 0 auto;
     display: inline-flex;
     align-items: center;
-    gap: var(--size-2-2);
+    gap: var(--size-2-1);
+    padding-inline: var(--size-2-2);
 }
 
 .pss-button-icon {
