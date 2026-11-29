@@ -5,6 +5,8 @@ export type ConfirmOptions = {
     text: string;
     /** The label of the button that goes ahead. */
     action: string;
+    /** Tint the action red: removing files or an audit trail, not a neutral choice. */
+    destructive?: boolean;
     run: () => Promise<void>;
 };
 
@@ -25,7 +27,7 @@ export class ConfirmModal extends Modal {
         this.contentEl.createEl('p', { text: this.options.text });
         new Setting(this.contentEl)
             .addButton((button) => button.setButtonText('Cancel').onClick(() => this.close()))
-            .addButton((button) =>
+            .addButton((button) => {
                 button
                     .setButtonText(this.options.action)
                     .setCta()
@@ -40,8 +42,12 @@ export class ConfirmModal extends Modal {
                             );
                             button.setDisabled(false);
                         }
-                    }),
-            );
+                    });
+                if (this.options.destructive === true) {
+                    button.setDestructive();
+                }
+                return button;
+            });
     }
 
     override onClose(): void {

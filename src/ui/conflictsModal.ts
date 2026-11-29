@@ -4,7 +4,7 @@ import type ProtonDriveSyncPlugin from '../main';
 import type { ConflictRecord } from '../sync/conflictHistory';
 import { buildConflictInbox, inboxCounts, type InboxCopy, type InboxGroup } from '../sync/conflictInbox';
 import { isTextPath } from '../sync/media';
-import { basename, PathFilter } from '../sync/paths';
+import { basename, isConflictCopyOf, PathFilter } from '../sync/paths';
 import type { ConflictInfo, ConflictReason } from '../sync/types';
 import { compareWithConflictCopy, compareWithDrive } from './compare';
 import { confirmOneSided, resolveKeepingLosingVersion, type OneSidedChoice } from './conflictDecision';
@@ -38,9 +38,11 @@ const PENDING_REASON_TEXT: Record<ConflictReason, string> = {
 export class ConflictsModal extends Modal {
     private query = '';
     private groups: InboxGroup[] = [];
+    private activeTab: 'waiting' | 'copies' | 'history' = 'waiting';
+    private tabChosen = false;
     private pendingByPath = new Map<string, ConflictInfo>();
     private listEl: HTMLElement | null = null;
-    private countsEl: HTMLElement | null = null;
+    private searchInput: HTMLInputElement | null = null;
     private vaultRefs: EventRef[] = [];
     /** What each listed file looked like when the list was built; see {@link fresh}. */
     private snapshot = new Map<string, { size: number; mtime: number }>();
@@ -74,6 +76,7 @@ export class ConflictsModal extends Modal {
 
     private render(): void {
         const { contentEl } = this;
+        const hadSearchFocus = this.searchInput !== null && this.searchInput.ownerDocument.activeElement === this.searchInput;
         contentEl.empty();
         const runtime = getRuntime();
         const pending = runtime.state.conflicts();
@@ -90,15 +93,18 @@ export class ConflictsModal extends Modal {
         this.snapshot = new Map(files.map((file) => [file.path, { size: file.size, mtime: file.mtime }]));
 
         const counts = inboxCounts(this.groups);
-        this.countsEl = contentEl.createEl('p', {
-            cls: 'proton-sdk-sync-muted pss-conflict-counts',
-            text: `${counts.waiting} waiting on you · ${counts.copies} conflict ${counts.copies === 1 ? 'copy' : 'copies'} · ${counts.history} settled`,
-        });
+        if (!this.tabChosen) {
+            this.activeTab = counts.waiting > 0 ? 'waiting' : counts.copies > 0 ? 'copies' : 'history';
+            this.tabChosen = true;
+        }
+        this.renderTabs(contentEl, counts);
 
         const search = new Setting(contentEl);
         search.settingEl.addClass('pss-conflict-search');
         search.addText((text) => {
-            text.setPlaceholder('Search notes or devices');
+            this.searchInput = text.inputEl;
+            text.inputEl.setAttribute('aria-label', 'Search conflicts');
+            text.setPlaceholder('Search this tab');
             text.setValue(this.query);
             text.onChange((value) => {
                 this.query = value;
@@ -108,6 +114,32 @@ export class ConflictsModal extends Modal {
 
         this.listEl = contentEl.createDiv();
         this.renderList();
+        if (hadSearchFocus) {
+            this.searchInput?.focus();
+        }
+    }
+
+    /** The three categories as sub-tabs, each with the number it holds. */
+    private renderTabs(
+        container: HTMLElement,
+        counts: { waiting: number; copies: number; history: number },
+    ): void {
+        const tabs = container.createDiv({ cls: 'pss-conflict-tabs' });
+        const tab = (id: 'waiting' | 'copies' | 'history', label: string, count: number): void => {
+            const button = tabs.createEl('button', {
+                cls: 'pss-conflict-tab',
+                text: `${label} (${count})`,
+            });
+            button.toggleClass('is-active', this.activeTab === id);
+            button.setAttribute('aria-pressed', String(this.activeTab === id));
+            button.onclick = () => {
+                this.activeTab = id;
+                this.render();
+            };
+        };
+        tab('waiting', 'Waiting on you', counts.waiting);
+        tab('copies', 'Conflict copies', counts.copies);
+        tab('history', 'History', counts.history);
     }
 
     /**
@@ -130,35 +162,12 @@ export class ConflictsModal extends Modal {
         return (path) => filter.isExcludedWithAncestors(path);
     }
 
-    /** Keep the header in step with the filtered list, not only the full vault. */
-    private updateCounts(groups: readonly InboxGroup[], filtered = false): void {
-        if (!this.countsEl) {
-            return;
-        }
-        const counts = inboxCounts(groups);
-        this.countsEl.setText(
-            `${counts.waiting} waiting on you · ${counts.copies} conflict ${counts.copies === 1 ? 'copy' : 'copies'} · ` +
-                `${counts.history} settled${filtered ? ' in view' : ''}`,
-        );
-    }
-
     private renderList(): void {
         const listEl = this.listEl;
         if (!listEl) {
             return;
         }
         listEl.empty();
-        if (this.groups.length === 0) {
-            this.updateCounts([]);
-            listEl.createEl('p', {
-                cls: 'pss-conflict-empty',
-                text:
-                    'Nothing to review. When the same note changes in two places at once, or a conflict copy turns up — ' +
-                    'including one made on another device — it is listed here until you resolve it. ' +
-                    'Nothing here deletes a file without asking first.',
-            });
-            return;
-        }
         const needle = this.query.trim().toLowerCase();
         const shown = this.groups.filter(
             (group) =>
@@ -166,17 +175,24 @@ export class ConflictsModal extends Modal {
                 group.notePath.toLowerCase().includes(needle) ||
                 group.devices.some((device) => device.toLowerCase().includes(needle)),
         );
-        this.updateCounts(shown, needle !== '');
-        if (shown.length === 0) {
+        if (shown.length === 0 && needle !== '') {
             listEl.createEl('p', {
                 cls: 'pss-conflict-empty',
-                text: `No matches for "${this.query.trim()}". Clear the search to see everything again.`,
+                text: `No matches for "${this.query.trim()}" in this tab. Clear the search to see everything again.`,
             });
             return;
         }
-        this.renderPending(listEl, shown.filter((group) => group.pending));
-        this.renderCopies(listEl, shown.filter((group) => group.copies.length > 0));
-        this.renderHistory(listEl, shown);
+        switch (this.activeTab) {
+            case 'waiting':
+                this.renderWaiting(listEl, shown.filter((group) => group.pending));
+                break;
+            case 'copies':
+                this.renderCopies(listEl, shown.filter((group) => group.copies.length > 0));
+                break;
+            case 'history':
+                this.renderHistory(listEl, shown);
+                break;
+        }
     }
 
     /**
@@ -196,11 +212,16 @@ export class ConflictsModal extends Modal {
 
     // -- waiting on a decision ---------------------------------------------
 
-    private renderPending(container: HTMLElement, groups: InboxGroup[]): void {
+    private renderWaiting(container: HTMLElement, groups: InboxGroup[]): void {
         if (groups.length === 0) {
+            container.createEl('p', {
+                cls: 'pss-conflict-empty',
+                text:
+                    'Nothing is waiting on a decision. Conflicts settled automatically are under ' +
+                    'Conflict copies or History.',
+            });
             return;
         }
-        new Setting(container).setName('Waiting on you').setHeading();
         container.createEl('p', {
             cls: 'proton-sdk-sync-muted',
             text:
@@ -221,6 +242,7 @@ export class ConflictsModal extends Modal {
         if (isTextPath(path)) {
             setting.addButton((button) =>
                 button
+                    .setIcon('git-compare')
                     .setButtonText('Compare')
                     .setTooltip('Show what differs between this device and Drive')
                     .onClick(() => {
@@ -233,6 +255,7 @@ export class ConflictsModal extends Modal {
         setting
             .addButton((button) =>
                 button
+                    .setIcon('copy')
                     .setButtonText('Keep both')
                     .setCta()
                     .onClick(async () => {
@@ -250,12 +273,14 @@ export class ConflictsModal extends Modal {
             )
             .addButton((button) =>
                 button
+                    .setIcon('laptop')
                     .setButtonText('Keep this device')
                     .setTooltip('Keeps this version, and the one on Drive beside it')
                     .onClick(() => this.confirm(path, 'prefer-local')),
             )
             .addButton((button) =>
                 button
+                    .setIcon('cloud')
                     .setButtonText('Keep Drive')
                     .setTooltip('Keeps the Drive version, and this device’s beside it')
                     .onClick(() => this.confirm(path, 'prefer-remote')),
@@ -300,9 +325,12 @@ export class ConflictsModal extends Modal {
 
     private renderCopies(container: HTMLElement, groups: InboxGroup[]): void {
         if (groups.length === 0) {
+            container.createEl('p', {
+                cls: 'pss-conflict-empty',
+                text: 'No conflict copies are sitting beside your notes.',
+            });
             return;
         }
-        new Setting(container).setName('Conflict copies').setHeading();
         container.createEl('p', {
             cls: 'proton-sdk-sync-muted',
             text: 'The other versions kept beside their notes, newest first. Compare one with its note, then trash it or forget it.',
@@ -345,9 +373,10 @@ export class ConflictsModal extends Modal {
                       : 'The note is gone, so this copy is all that is left of it.',
             );
         setting.settingEl.addClass('pss-conflict-copy');
-        if (isTextPath(group.notePath) && isTextPath(copy.path)) {
+        if (group.noteExists && isTextPath(group.notePath) && isTextPath(copy.path)) {
             setting.addButton((button) =>
                 button
+                    .setIcon('git-compare')
                     .setButtonText('Compare')
                     .setTooltip('Show what differs between the note and its conflict copy')
                     .onClick(() => {
@@ -361,7 +390,7 @@ export class ConflictsModal extends Modal {
         }
         if (this.app.vault.getFileByPath(group.notePath)) {
             setting.addButton((button) =>
-                button.setButtonText('Open note').onClick(() => {
+                button.setIcon('file-text').setButtonText('Open note').onClick(() => {
                     this.close();
                     void this.openPath(group.notePath);
                 }),
@@ -369,7 +398,7 @@ export class ConflictsModal extends Modal {
         }
         if (this.app.vault.getFileByPath(copy.path)) {
             setting.addButton((button) =>
-                button.setButtonText('Open copy').onClick(() => {
+                button.setIcon('copy').setButtonText('Open copy').onClick(() => {
                     this.close();
                     void this.openPath(copy.path);
                 }),
@@ -378,14 +407,16 @@ export class ConflictsModal extends Modal {
         const lastRemaining = !group.noteExists && group.copies.length === 1;
         setting.addButton((button) => {
             button
+                .setIcon('trash-2')
                 .setButtonText('Move to trash')
+                .setDestructive()
                 .setTooltip(
                     lastRemaining
                         ? 'Keeping the last copy: the note is gone, and trashing this would lose it.'
                         : 'Moves the copy to the trash, where it can be restored. The note is left alone.',
                 )
                 .setDisabled(lastRemaining)
-                .onClick(() => this.trashCopy(copy.path));
+                .onClick(() => this.trashCopy(group, copy.path));
         });
         // Forgetting drops the history entry only; the file stays. A copy
         // found on its own, such as one made on another device, has none.
@@ -393,6 +424,7 @@ export class ConflictsModal extends Modal {
             const entry: ConflictRecord = copy.record;
             setting.addButton((button) =>
                 button
+                    .setIcon('eraser')
                     .setButtonText('Forget')
                     .setTooltip('Remove only the history entry; the file stays.')
                     .onClick(() => void this.forget(entry)),
@@ -407,7 +439,7 @@ export class ConflictsModal extends Modal {
     }
 
     /** Move one copy to the trash, after a confirmation; the note is never touched. */
-    private trashCopy(path: string): void {
+    private trashCopy(group: InboxGroup, path: string): void {
         if (!this.fresh(path)) {
             return;
         }
@@ -417,6 +449,7 @@ export class ConflictsModal extends Modal {
                 `"${path}" goes to the trash, where it can still be restored. ` +
                 'The note itself is left alone, and the history entry stays.',
             action: 'Move to trash',
+            destructive: true,
             run: async () => {
                 // The confirmation takes a moment; refuse a file that moved on.
                 if (!this.fresh(path)) {
@@ -425,6 +458,19 @@ export class ConflictsModal extends Modal {
                 const file = this.app.vault.getFileByPath(path);
                 if (!file) {
                     new Notice(`"${path}" is not in the vault any more.`);
+                    this.render();
+                    return;
+                }
+                // The note may have disappeared while the dialog was open.
+                // Recount the copies rather than trusting the render-time
+                // button state: this is the one action that could otherwise
+                // leave an orphan with nothing at all.
+                const noteStillThere = this.app.vault.getFileByPath(group.notePath) !== null;
+                const otherCopies = this.app.vault
+                    .getFiles()
+                    .filter((candidate) => candidate.path !== path && isConflictCopyOf(candidate.path, group.notePath));
+                if (!noteStillThere && otherCopies.length === 0) {
+                    new Notice(`"${path}" is the last copy of a note that is gone; it stays.`);
                     this.render();
                     return;
                 }
@@ -457,40 +503,50 @@ export class ConflictsModal extends Modal {
     // -- history -----------------------------------------------------------
 
     private renderHistory(container: HTMLElement, groups: InboxGroup[]): void {
+        const bar = new Setting(container)
+            .setName('Settled conflicts')
+            .setDesc('Conflicts this device has seen, newest first. Only the most recent 200 are kept.');
+        bar.addButton((button) =>
+            button
+                .setButtonText('Clear history')
+                .setIcon('trash-2')
+                .setDestructive()
+                .onClick(() => {
+                    new ConfirmModal(this.app, {
+                        title: 'Clear the settled-conflict history?',
+                        text:
+                            'Removes every entry from the list of conflicts this device has seen. ' +
+                            'The notes and conflict copies themselves are not touched.',
+                        action: 'Clear history',
+                        destructive: true,
+                        run: async () => {
+                            await getRuntime().conflictHistory.clear();
+                            this.render();
+                        },
+                    }).open();
+                }),
+        );
         // A record a live copy still represents is settled from the copies
         // above; showing it again would list the same conflict twice.
         const live = new Set(this.groups.flatMap((group) => group.copies.map((copy) => copy.path)));
         const withHistory = groups
             .map((group) => ({
                 group,
-                records: group.records.filter((record) => record.copyPath === undefined || !live.has(record.copyPath)),
+                records: group.records.filter(
+                    (record) =>
+                        record.outcome !== 'deferred' &&
+                        (record.copyPath === undefined || !live.has(record.copyPath)),
+                ),
             }))
             .filter((entry) => entry.records.length > 0);
         if (withHistory.length === 0) {
+            container.createEl('p', {
+                cls: 'pss-conflict-empty',
+                text: 'No settled conflicts yet. Any that happen are listed here, however they were settled.',
+            });
             return;
         }
 
-        const heading = new Setting(container).setName('History').setHeading();
-        heading.addButton((button) =>
-            button.setButtonText('Clear history').onClick(() => {
-                new ConfirmModal(this.app, {
-                    title: 'Clear the settled-conflict history?',
-                    text:
-                        'Removes every entry from the list of conflicts this device has seen. ' +
-                        'The notes and conflict copies themselves are not touched.',
-                    action: 'Clear history',
-                    run: async () => {
-                        await getRuntime().conflictHistory.clear();
-                        this.render();
-                    },
-                }).open();
-            }),
-        );
-
-        container.createEl('p', {
-            cls: 'proton-sdk-sync-muted',
-            text: 'Conflicts this device has seen, newest first. Only the most recent 200 are kept.',
-        });
         for (const entry of withHistory) {
             this.renderHistoryGroup(container, entry.group, entry.records);
         }
@@ -518,7 +574,7 @@ export class ConflictsModal extends Modal {
 
         if (vault.getFileByPath(record.path)) {
             setting.addButton((button) =>
-                button.setButtonText('Open').onClick(() => {
+                button.setIcon('file-text').setButtonText('Open').onClick(() => {
                     this.close();
                     void this.openPath(record.path);
                 }),

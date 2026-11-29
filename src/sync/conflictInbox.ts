@@ -221,7 +221,11 @@ export function inboxCounts(groups: readonly InboxGroup[]): { waiting: number; c
         history: groups.reduce(
             (total, group) =>
                 total +
-                group.records.filter((record) => record.copyPath === undefined || !live.has(record.copyPath)).length,
+                group.records.filter(
+                    (record) =>
+                        record.outcome !== 'deferred' &&
+                        (record.copyPath === undefined || !live.has(record.copyPath)),
+                ).length,
             0,
         ),
     };

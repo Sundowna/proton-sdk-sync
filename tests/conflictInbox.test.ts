@@ -242,6 +242,7 @@ describe('buildConflictInbox', () => {
                 history: [
                     record({ path: 'Notes/Plan.md', copyPath: copy, time: 2000 }),
                     record({ path: 'Notes/Settled.md', outcome: 'merged', time: 3000 }),
+                    record({ path: 'Notes/Waiting.md', outcome: 'deferred', time: 4000 }),
                 ],
                 files: [
                     { path: 'Notes/Plan.md', size: 1, mtime: 1000 },

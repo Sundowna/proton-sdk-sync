@@ -96,6 +96,10 @@ describe('parsePluginVersion', () => {
         assert.equal(parsePluginVersion('{"version":12}'), null);
     });
 
+    it('reads a manifest that starts with a BOM', () => {
+        assert.equal(parsePluginVersion('\uFEFF{"version":"1.2.3"}'), '1.2.3');
+    });
+
     it('returns null for a blank version', () => {
         assert.equal(parsePluginVersion('{"version":"   "}'), null);
     });

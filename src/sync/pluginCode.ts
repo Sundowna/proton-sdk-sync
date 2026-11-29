@@ -56,9 +56,13 @@ export function parsePluginVersion(manifestText: string | null): string | null {
     if (manifestText === null) {
         return null;
     }
+    // A manifest written by a Windows editor may start with a BOM. The remote
+    // reader strips it too, but a local file can carry it, and JSON.parse
+    // rejects it even though every JSON reader accepts it.
+    const text = manifestText.charCodeAt(0) === 0xfeff ? manifestText.slice(1) : manifestText;
     let parsed: unknown;
     try {
-        parsed = JSON.parse(manifestText);
+        parsed = JSON.parse(text);
     } catch {
         return null;
     }

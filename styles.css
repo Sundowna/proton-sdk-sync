@@ -761,3 +761,57 @@ button.proton-sdk-sync-version:hover {
     color: var(--text-muted);
     overflow-wrap: anywhere;
 }
+
+/* The inbox categories are tabs, not stacked headings: only one list is on
+   screen at a time, which keeps a long vault readable. */
+.pss-conflict-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--size-2-1);
+    margin-bottom: var(--size-4-2);
+    border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.pss-conflict-tab {
+    padding: var(--size-2-2) var(--size-4-2);
+    border: 0;
+    border-bottom: 2px solid transparent;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    color: var(--text-muted);
+    font-weight: var(--font-medium);
+    white-space: nowrap;
+}
+
+.pss-conflict-tab:hover {
+    color: var(--text-normal);
+    background: var(--background-modifier-hover);
+}
+
+.pss-conflict-tab.is-active {
+    color: var(--text-accent);
+    border-bottom-color: var(--text-accent);
+}
+
+/* An icon on every action makes the buttons easier to tell apart than a row
+   of identically shaped labels. */
+.pss-conflict-pending .setting-item-control button,
+.pss-conflict-copy .setting-item-control button,
+.pss-conflict-record .setting-item-control button {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--size-2-2);
+}
+
+/* Red tint for the actions that remove something. */
+.pss-conflict-copy .setting-item-control button.mod-destructive,
+.pss-conflict-record .setting-item-control button.mod-destructive {
+    color: var(--text-error);
+    border-color: var(--text-error);
+}
+
+.pss-conflict-copy .setting-item-control button.mod-destructive:hover,
+.pss-conflict-record .setting-item-control button.mod-destructive:hover {
+    background: var(--background-modifier-error);
+}
