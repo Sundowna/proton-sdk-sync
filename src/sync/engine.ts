@@ -3395,6 +3395,7 @@ export class SyncEngine {
             this.scope.pluginDir,
             this.folderShared,
             this.environment.caseInsensitive === true,
+            { code: settings.syncPluginCode, settings: settings.syncPluginSettings },
         );
     }
 

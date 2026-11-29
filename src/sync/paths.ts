@@ -211,6 +211,14 @@ export function splitExtension(path: string): { stem: string; extension: string 
  */
 const WINDOWS_SHORT_NAME = /~\d+(?:\.[^.]*)?$/;
 
+/** Which parts of an installed plugin's folder follow the vault. */
+export type PluginSyncSelection = {
+    /** `main.js`, `styles.css`, `manifest.json` and any other code file. */
+    code: boolean;
+    /** The plugin's `data.json`, which holds its settings. */
+    settings: boolean;
+};
+
 /**
  * Decides which vault paths take part in the sync.
  *
@@ -232,9 +240,11 @@ export class PathFilter {
         userPatterns: string[],
         syncObsidianConfig: boolean,
         private readonly configDir: string,
-        pluginDir: string | null = null,
-        /** The vault is shared with others: never sync config that runs code; see {@link codeExclusions}. */
-        sharedWithOthers = false,
+        private readonly pluginDir: string | null = null,
+        /**
+         * The vault is shared with others: never sync config that runs code; see {@link codeExclusions}.
+         */
+        private readonly sharedWithOthers = false,
         /**
          * The filesystem ignores letter case — Windows, macOS and iOS — so the
          * user's patterns have to as well: `Private/` otherwise lets through a
@@ -243,6 +253,11 @@ export class PathFilter {
          * which filesystem it is on.
          */
         caseInsensitive = false,
+        /**
+         * Which parts of plugin folders are in scope. The vault's own plugin
+         * folder is always local, whatever this says.
+         */
+        private readonly pluginSync: PluginSyncSelection = { code: true, settings: true },
     ) {
         const patterns = [...ALWAYS_EXCLUDED, ...configExclusions(configDir, pluginDir)];
         if (!syncObsidianConfig) {
@@ -271,7 +286,58 @@ export class PathFilter {
         if (alias.split('/').some((segment) => WINDOWS_SHORT_NAME.test(segment))) {
             return true;
         }
-        return this.builtIn.some((matcher) => matcher.test(alias)) || this.user.some((matcher) => matcher.test(path));
+        if (this.builtIn.some((matcher) => matcher.test(alias)) || this.user.some((matcher) => matcher.test(path))) {
+            return true;
+        }
+        return this.pluginFileExcluded(alias);
+    }
+
+    /**
+     * The plugin code and settings switches inside `.obsidian/plugins`.
+     *
+     * A folder has to stay traversable while one of its two halves is still
+     * wanted: excluding `.obsidian/plugins/x` outright would also hide
+     * `data.json` when only the code is off. Only files are filtered here,
+     * except when both halves are off and the whole folder can go.
+     */
+    private pluginFileExcluded(alias: string): boolean {
+        if (this.sharedWithOthers) {
+            // `codeExclusions` already removed every plugin path; saying
+            // anything here could only widen the safe default.
+            return false;
+        }
+        const config = aliasKey(this.configDir);
+        const pluginsRoot = `${config}/plugins`;
+        if (alias === `${config}/community-plugins.json`) {
+            return !this.pluginSync.code;
+        }
+        if (alias !== pluginsRoot && !alias.startsWith(`${pluginsRoot}/`)) {
+            return false;
+        }
+        if (!this.pluginSync.code && !this.pluginSync.settings) {
+            return true;
+        }
+        if (alias === pluginsRoot) {
+            return false;
+        }
+        const rest = alias.slice(pluginsRoot.length + 1);
+        const slash = rest.indexOf('/');
+        if (slash === -1) {
+            // A file directly under `plugins/` is not a plugin; leave it to
+            // the ordinary config rules rather than guessing.
+            return false;
+        }
+        const pluginId = rest.slice(0, slash);
+        if (this.pluginDir !== null && aliasKey(this.pluginDir) === `${pluginsRoot}/${pluginId}`) {
+            return true;
+        }
+        const inner = rest.slice(slash + 1);
+        if (inner === 'data.json') {
+            return !this.pluginSync.settings;
+        }
+        // `manifest.json`, `main.js`, `styles.css` and anything else a plugin
+        // ships: code, which the switch can keep local per device.
+        return !this.pluginSync.code;
     }
 
     /** True when the path itself, or any folder above it, is excluded. */
@@ -426,6 +492,41 @@ export function conflictCopyOriginal(path: string): string | null {
         return null;
     }
     return `${stem.slice(0, match.index)}${extension}`;
+}
+
+export type ConflictCopyInfo = {
+    /** The path the copy belongs beside. */
+    original: string;
+    /** Device that wrote the copy, as it appeared in the filename, or null. */
+    device: string | null;
+    /** Local time the copy was written, or null when the name cannot be read. */
+    when: Date | null;
+};
+
+/**
+ * What a conflict copy's filename says about it, without reading the file.
+ *
+ * The filename is the only metadata that survives from another device, so the
+ * inbox reads it directly; a copy whose name does not carry a parseable
+ * timestamp is still a copy, it just cannot be placed in time.
+ */
+export function conflictCopyInfo(path: string): ConflictCopyInfo | null {
+    const original = conflictCopyOriginal(path);
+    if (original === null) {
+        return null;
+    }
+    const { stem } = splitExtension(path);
+    const match = / \(conflict (\d{4})-(\d{2})-(\d{2}) (\d{2})(\d{2})(?: from ([^/]*))?\)(?: \d+)?$/.exec(stem);
+    if (!match) {
+        return { original, device: null, when: null };
+    }
+    const [, year, month, day, hour, minute, device] = match;
+    const when = new Date(Number(year), Number(month) - 1, Number(day), Number(hour), Number(minute));
+    return {
+        original,
+        device: device === undefined || device.trim() === '' ? null : device.trim(),
+        when: Number.isNaN(when.getTime()) ? null : when,
+    };
 }
 
 /**

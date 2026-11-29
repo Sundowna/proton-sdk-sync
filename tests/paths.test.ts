@@ -8,6 +8,7 @@ import {
     ancestorPaths,
     checkExcludePatterns,
     conflictCopyOriginal,
+    conflictCopyInfo,
     conflictCopyPath,
     basename,
     isSafeName,
@@ -420,6 +421,84 @@ describe('conflictCopyOriginal', () => {
     it('returns null for an ordinary file', () => {
         assert.equal(conflictCopyOriginal('Notes/Plan (draft).md'), null);
         assert.equal(conflictCopyOriginal('(conflict 2026-09-30 1405).md'), null);
+    });
+});
+
+describe('conflictCopyInfo', () => {
+    it('reads the device and time back out of a copy name', () => {
+        const info = conflictCopyInfo('Notes/Plan (conflict 2026-09-30 1405 from Work (old)) 2.md');
+        assert.equal(info?.original, 'Notes/Plan.md');
+        assert.equal(info?.device, 'Work (old)');
+        assert.deepEqual(info?.when, new Date(2026, 8, 30, 14, 5));
+    });
+
+    it('copes with a copy that has no device name or extension', () => {
+        assert.deepEqual(conflictCopyInfo('Folder/README (conflict 2026-09-30 1405)'), {
+            original: 'Folder/README',
+            device: null,
+            when: new Date(2026, 8, 30, 14, 5),
+        });
+    });
+
+    it('returns null for an ordinary note', () => {
+        assert.equal(conflictCopyInfo('Notes/Plan (draft).md'), null);
+    });
+});
+
+describe('PathFilter — plugin code and settings switches', () => {
+    const settings = (code: boolean, data: boolean) =>
+        new PathFilter([], true, '.obsidian', '.obsidian/plugins/proton-sdk-sync', false, false, {
+            code,
+            settings: data,
+        });
+
+    it('syncs everything under plugins when both switches are on', () => {
+        const filter = settings(true, true);
+        assert.equal(filter.isExcluded('.obsidian/plugins/other/main.js'), false);
+        assert.equal(filter.isExcluded('.obsidian/plugins/other/data.json'), false);
+        assert.equal(filter.isExcluded('.obsidian/community-plugins.json'), false);
+        assert.equal(filter.isExcluded('.obsidian/appearance.json'), false);
+    });
+
+    it('keeps plugin code local but still syncs its settings', () => {
+        const filter = settings(false, true);
+        assert.equal(filter.isExcludedWithAncestors('.obsidian/plugins/other/main.js'), true);
+        assert.equal(filter.isExcludedWithAncestors('.obsidian/plugins/other/styles.css'), true);
+        assert.equal(filter.isExcludedWithAncestors('.obsidian/plugins/other/manifest.json'), true);
+        assert.equal(filter.isExcluded('.obsidian/plugins/other/data.json'), false);
+        assert.equal(filter.isExcluded('.obsidian/community-plugins.json'), true);
+        // The folder itself stays traversable, otherwise `data.json` is unreachable.
+        assert.equal(filter.isExcluded('.obsidian/plugins/other'), false);
+    });
+
+    it('syncs plugin code but leaves settings local', () => {
+        const filter = settings(true, false);
+        assert.equal(filter.isExcluded('.obsidian/plugins/other/main.js'), false);
+        assert.equal(filter.isExcluded('.obsidian/plugins/other/data.json'), true);
+        assert.equal(filter.isExcluded('.obsidian/community-plugins.json'), false);
+    });
+
+    it('drops the whole plugins folder when both switches are off', () => {
+        const filter = settings(false, false);
+        assert.equal(filter.isExcludedWithAncestors('.obsidian/plugins/other/main.js'), true);
+        assert.equal(filter.isExcludedWithAncestors('.obsidian/plugins/other/data.json'), true);
+        assert.equal(filter.isExcluded('.obsidian/plugins'), true);
+    });
+
+    it('still keeps this plugin’s own folder local whatever the switches say', () => {
+        const filter = settings(true, true);
+        assert.equal(filter.isExcluded('.obsidian/plugins/proton-sdk-sync/main.js'), true);
+        assert.equal(filter.isExcluded('.obsidian/plugins/proton-sdk-sync/data.json'), true);
+    });
+
+    it('keeps every plugin path out of a vault shared with others', () => {
+        const filter = new PathFilter([], true, '.obsidian', null, true, false, {
+            code: true,
+            settings: true,
+        });
+        assert.equal(filter.isExcludedWithAncestors('.obsidian/plugins/other/main.js'), true);
+        assert.equal(filter.isExcludedWithAncestors('.obsidian/plugins/other/data.json'), true);
+        assert.equal(filter.isExcluded('.obsidian/appearance.json'), false);
     });
 });
 
