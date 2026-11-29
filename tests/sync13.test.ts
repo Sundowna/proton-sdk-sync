@@ -61,6 +61,14 @@ class Device {
     async stop(): Promise<void> {
         await this.engine.stop();
     }
+
+    write(path: string, text: string, mtime?: number): void {
+        this.vault.write(path, text);
+        if (mtime !== undefined) {
+            this.vault.files.get(path)!.mtime = mtime;
+        }
+        this.engine?.onVaultChange(path);
+    }
 }
 
 async function sync(device: Device): Promise<void> {
@@ -209,6 +217,56 @@ describe('1.3 — plugin code and settings switches', () => {
             const enabled = JSON.parse(b.vault.read('.obsidian/community-plugins.json') ?? '[]') as string[];
             assert.ok(enabled.includes('other'), 'the enabled list still travels');
             assert.ok(enabled.includes('proton-sdk-sync'), 'this plugin keeps itself enabled');
+        } finally {
+            await a.stop();
+            await b.stop();
+        }
+    });
+
+    it('settles two plugin updates by manifest version, not by mtime', async () => {
+        const drive = new FakeDrive();
+        const a = new Device('laptop', drive);
+        const b = new Device('phone', drive);
+
+        try {
+            // Both devices start on the same release.
+            a.write('.obsidian/plugins/other/manifest.json', '{"id":"other","version":"1.0.0"}', 100);
+            a.write('.obsidian/plugins/other/main.js', '// v1', 100);
+            await a.start();
+            await b.start();
+            await sync(a);
+            await sync(b);
+            assert.equal(b.vault.read('.obsidian/plugins/other/manifest.json'), '{"id":"other","version":"1.0.0"}');
+
+            // The first sync holds config changes until Obsidian reloads; restart
+            // both devices to model that reload before testing a later update.
+            await a.stop();
+            await a.start();
+            await b.stop();
+            await b.start();
+
+            // A updates to 2.0.0 with an older mtime; B updates to 1.5.0 with a
+            // newer one. mtime-wins would pick 1.5.0; the manifest version must win.
+            a.write('.obsidian/plugins/other/manifest.json', '{"id":"other","version":"2.0.0"}', 1000);
+            a.write('.obsidian/plugins/other/main.js', '// v2', 1000);
+            b.write('.obsidian/plugins/other/manifest.json', '{"id":"other","version":"1.5.0"}', 2000);
+            b.write('.obsidian/plugins/other/main.js', '// v1.5', 2000);
+
+            await sync(a);
+            await sync(b);
+            await sync(a);
+            await sync(b);
+
+            assert.equal(a.vault.read('.obsidian/plugins/other/manifest.json'), '{"id":"other","version":"2.0.0"}');
+            assert.equal(b.vault.read('.obsidian/plugins/other/manifest.json'), '{"id":"other","version":"2.0.0"}');
+            assert.equal(a.vault.read('.obsidian/plugins/other/main.js'), '// v2');
+            assert.equal(b.vault.read('.obsidian/plugins/other/main.js'), '// v2');
+            assert.equal(drive.text('.obsidian/plugins/other/main.js'), '// v2');
+            assert.deepEqual(
+                [...a.vault.notePaths(), ...b.vault.notePaths()].filter((path) => path.includes('conflict')),
+                [],
+                'no conflict copies of plugin code',
+            );
         } finally {
             await a.stop();
             await b.stop();
