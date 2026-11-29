@@ -139,8 +139,9 @@ export class ProtonDriveSyncSettingsTab extends PluginSettingTab {
         // Through the plugin rather than straight to disk, so the engine and
         // the logger pick the change up.
         await this.plugin.saveSettings();
-        if (key === 'conflictPolicy') {
-            // The policy's description and the copies toggle depend on it.
+        if (key === 'conflictPolicy' || key === 'syncObsidianConfig') {
+            // The policy's description and the copies toggle depend on it, as
+            // do the plugin code/settings toggles on the config switch.
             this.update();
         }
     }
@@ -452,6 +453,23 @@ export class ProtonDriveSyncSettingsTab extends PluginSettingTab {
                         'to each device. Changes there are picked up at every check for Drive changes.',
                     aliases: ['config folder'],
                     control: { type: 'toggle', key: 'syncObsidianConfig' },
+                },
+                {
+                    name: 'Sync plugin code',
+                    desc:
+                        'Code (`main.js`, `styles.css`, `manifest.json`) for installed plugins. ' +
+                        'Off keeps each device’s plugin versions independent, so each device updates its own ' +
+                        'plugins; settings can still sync.',
+                    aliases: ['plugin code'],
+                    visible: this.plugin.settings.syncObsidianConfig,
+                    control: { type: 'toggle', key: 'syncPluginCode' },
+                },
+                {
+                    name: 'Sync plugin settings',
+                    desc: 'Plugin `data.json` files; off keeps each plugin’s settings local.',
+                    aliases: ['plugin settings'],
+                    visible: this.plugin.settings.syncObsidianConfig,
+                    control: { type: 'toggle', key: 'syncPluginSettings' },
                 },
                 {
                     name: 'Exclude',
