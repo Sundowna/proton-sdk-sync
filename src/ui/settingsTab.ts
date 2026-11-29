@@ -423,12 +423,16 @@ export class ProtonDriveSyncSettingsTab extends PluginSettingTab {
                     },
                 },
                 {
-                    name: `${conflicts} file${conflicts === 1 ? '' : 's'} waiting on a decision`,
-                    visible: conflicts > 0,
+                    name: 'Review conflicts',
+                    desc:
+                        conflicts > 0
+                            ? `${conflicts} file${conflicts === 1 ? '' : 's'} waiting on a decision.`
+                            : 'Waiting files, conflict copies and settled history in one place.',
                     render: (setting) => {
                         setting.addButton((button) =>
                             button
                                 .setButtonText('Review')
+                                .setIcon('git-compare')
                                 .setCta()
                                 .onClick(() => new ConflictsModal(this.app, this.plugin).open()),
                         );
