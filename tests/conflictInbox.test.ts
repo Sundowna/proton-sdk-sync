@@ -199,6 +199,28 @@ describe('buildConflictInbox', () => {
         );
     });
 
+    it('folds a copy with a cut-to-fit name under the real note', () => {
+        const note = `Deep/${'N'.repeat(240)}.md`;
+        const copy = conflictCopyPath(note, 'laptop', new Date(2026, 8, 30, 14, 5));
+        // The filename could not hold the whole stem beside the suffix, so
+        // the name in the copy is not the note's name. The inbox still has to
+        // find the note that is actually there.
+        assert.notEqual(copy, `${note} (conflict)`);
+        const groups = buildConflictInbox(
+            source({
+                files: [
+                    { path: note, size: 10, mtime: 1000 },
+                    { path: copy, size: 5, mtime: 2000 },
+                ],
+            }),
+        );
+        assert.equal(groups.length, 1);
+        assert.equal(groups[0].notePath, note);
+        assert.equal(groups[0].noteExists, true);
+        assert.equal(groups[0].status, 'copy-present');
+        assert.equal(groups[0].copies[0].originalExists, true);
+    });
+
     it('does not mutate its inputs', () => {
         const pending = [{ path: 'Notes/Plan.md', conflict: CONFLICT }];
         const history = [record({ path: 'Notes/Plan.md', outcome: 'merged', time: 2000 })];

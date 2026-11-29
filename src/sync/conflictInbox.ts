@@ -90,6 +90,31 @@ export function buildConflictInbox(source: InboxSource): InboxGroup[] {
     }
 
     const seenFiles = new Set<string>();
+    // Every path actually in the vault, used both to resolve a copy whose
+    // filename was cut to fit beside the suffix and to say whether a note
+    // still exists. Built before the copy loop so the grouping can use it.
+    const present = new Set<string>();
+    for (const file of source.files) {
+        if (!ignored(file.path)) {
+            present.add(file.path);
+        }
+    }
+    /**
+     * The note a copy belongs under. Usually the name in the filename; when
+     * that name was shortened to fit beside the suffix, the filename only
+     * carries the cut stem, so a unique present note that the copy is a
+     * conflict copy of is the real key. Ambiguous matches keep the cut name
+     * rather than folding two notes together.
+     */
+    const noteForCopy = (copyPath: string, cutOriginal: string): string => {
+        if (present.has(cutOriginal)) {
+            return cutOriginal;
+        }
+        const candidates = [...present].filter(
+            (candidate) => candidate !== copyPath && isConflictCopyOf(copyPath, candidate),
+        );
+        return candidates.length === 1 ? candidates[0] : cutOriginal;
+    };
     for (const file of source.files) {
         if (ignored(file.path) || seenFiles.has(file.path)) {
             continue;
@@ -99,7 +124,7 @@ export function buildConflictInbox(source: InboxSource): InboxGroup[] {
         if (info === null) {
             continue;
         }
-        const draft = draftFor(info.original);
+        const draft = draftFor(noteForCopy(file.path, info.original));
         const when = info.when;
         draft.copies.push({
             path: file.path,
@@ -143,13 +168,6 @@ export function buildConflictInbox(source: InboxSource): InboxGroup[] {
             if (copy !== undefined && copy.record === undefined) {
                 copy.record = record;
             }
-        }
-    }
-
-    const present = new Set<string>();
-    for (const file of source.files) {
-        if (!ignored(file.path)) {
-            present.add(file.path);
         }
     }
 

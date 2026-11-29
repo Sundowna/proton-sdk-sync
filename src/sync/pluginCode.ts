@@ -85,6 +85,37 @@ export function parsePluginVersion(manifestText: string | null): string | null {
  * between two versions that are both right.
  */
 export function comparePluginVersions(a: string, b: string): number {
+    const left = splitPrerelease(a);
+    const right = splitPrerelease(b);
+    const core = compareCore(left.core, right.core);
+    if (core !== 0) {
+        return core;
+    }
+    // A pre-release is older than the release it leads to. The old lexical
+    // segment walk compared `0-beta` with `0` and called the beta newer,
+    // which is exactly backwards.
+    if (left.pre === null && right.pre === null) {
+        return 0;
+    }
+    if (left.pre === null) {
+        return 1;
+    }
+    if (right.pre === null) {
+        return -1;
+    }
+    return left.pre < right.pre ? -1 : left.pre > right.pre ? 1 : 0;
+}
+
+/** The numeric core and the optional `-pre` part; `+build` is not precedence. */
+function splitPrerelease(version: string): { core: string; pre: string | null } {
+    const withoutBuild = version.split('+', 1)[0];
+    const dash = withoutBuild.indexOf('-');
+    return dash === -1
+        ? { core: withoutBuild, pre: null }
+        : { core: withoutBuild.slice(0, dash), pre: withoutBuild.slice(dash + 1) };
+}
+
+function compareCore(a: string, b: string): number {
     const left = a.split('.');
     const right = b.split('.');
     const length = Math.max(left.length, right.length);

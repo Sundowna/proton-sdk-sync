@@ -23,8 +23,8 @@ export type PluginCodeResolverOptions = {
  * Wraps a base resolver that already carries the config-folder policy
  * (`prefer-newest` with no conflict copies and no kept losing side) and only
  * overrides it when both manifests yield valid, different versions. Anything
- * else — a non-plugin path, a reason other than `both-modified`, a missing or
- * unreadable manifest on either side, or versions that match — is the base
+ * else — a non-plugin path, a reason that is not a version conflict, a missing
+ * or unreadable manifest on either side, or versions that match — is the base
  * resolver's decision, unchanged.
  *
  * Never writes a conflict copy here: the engine applies config-path conflicts
@@ -38,7 +38,8 @@ export class PluginCodeResolver {
     ) {}
 
     async resolve(context: ConflictContext): Promise<Resolution> {
-        if (context.reason !== 'both-modified' || !isPluginCodePath(context.path, this.options.configDir)) {
+        const versioned = context.reason === 'both-modified' || context.reason === 'both-created';
+        if (!versioned || !isPluginCodePath(context.path, this.options.configDir)) {
             return this.base.resolve(context);
         }
         const folder = pluginFolderOf(context.path, this.options.configDir);

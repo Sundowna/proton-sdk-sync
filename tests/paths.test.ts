@@ -443,6 +443,12 @@ describe('conflictCopyInfo', () => {
     it('returns null for an ordinary note', () => {
         assert.equal(conflictCopyInfo('Notes/Plan (draft).md'), null);
     });
+
+    it('does not invent a date from an impossible timestamp', () => {
+        // `new Date(2026, 12, 99, 99, 99)` rolls over into 2027; the name
+        // must not be trusted as a real time.
+        assert.equal(conflictCopyInfo('Notes/Plan (conflict 2026-13-99 9999 from laptop).md')?.when, null);
+    });
 });
 
 describe('PathFilter — plugin code and settings switches', () => {

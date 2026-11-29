@@ -522,10 +522,22 @@ export function conflictCopyInfo(path: string): ConflictCopyInfo | null {
     }
     const [, year, month, day, hour, minute, device] = match;
     const when = new Date(Number(year), Number(month) - 1, Number(day), Number(hour), Number(minute));
+    const valid =
+        Number(month) >= 1 &&
+        Number(month) <= 12 &&
+        Number(day) >= 1 &&
+        Number(day) <= 31 &&
+        Number(hour) <= 23 &&
+        Number(minute) <= 59 &&
+        when.getFullYear() === Number(year) &&
+        when.getMonth() === Number(month) - 1 &&
+        when.getDate() === Number(day) &&
+        when.getHours() === Number(hour) &&
+        when.getMinutes() === Number(minute);
     return {
         original,
         device: device === undefined || device.trim() === '' ? null : device.trim(),
-        when: Number.isNaN(when.getTime()) ? null : when,
+        when: valid ? when : null,
     };
 }
 

@@ -120,6 +120,13 @@ describe('comparePluginVersions', () => {
     it('returns zero for identical versions', () => {
         assert.equal(comparePluginVersions('2.3.4', '2.3.4'), 0);
     });
+
+    it('puts a pre-release before the release it leads to', () => {
+        assert.ok(comparePluginVersions('1.0.0-beta', '1.0.0') < 0);
+        assert.ok(comparePluginVersions('1.0.0', '1.0.0-beta') > 0);
+        assert.ok(comparePluginVersions('1.0.0-alpha', '1.0.0-beta') < 0);
+        assert.equal(comparePluginVersions('1.0.0+build.7', '1.0.0'), 0);
+    });
 });
 
 /** A base resolver that records what it was asked to decide. */
@@ -260,11 +267,19 @@ describe('PluginCodeResolver', () => {
         assert.equal(calls.length, 1);
     });
 
-    it('delegates for a reason other than both-modified', async () => {
+    it('uses the manifest version for a both-created plugin file too', async () => {
         const { calls, base } = fakeBase();
         const resolver = resolverWith({ local: manifest('2.0.0'), remote: manifest('1.0.0') }, base, []);
         const resolution = await resolver.resolve(context('.obsidian/plugins/foo/main.js', 'both-created'));
+        assert.deepEqual(resolution, { action: 'take-local' });
+        assert.equal(calls.length, 0);
+    });
+
+    it('takes the remote version for both-created when Drive is newer', async () => {
+        const { calls, base } = fakeBase();
+        const resolver = resolverWith({ local: manifest('1.0.0'), remote: manifest('2.0.0') }, base, []);
+        const resolution = await resolver.resolve(context('.obsidian/plugins/foo/main.js', 'both-created'));
         assert.deepEqual(resolution, { action: 'take-remote' });
-        assert.equal(calls.length, 1);
+        assert.equal(calls.length, 0);
     });
 });
