@@ -8,7 +8,12 @@ import type { TransferAction } from './types';
 
 /** The settings that decide which paths take part; a change means a full sync. */
 export function scopeKeyOf(settings: PluginSettings): string {
-    return JSON.stringify([settings.syncObsidianConfig, settings.excludePatterns]);
+    return JSON.stringify([
+        settings.syncObsidianConfig,
+        settings.syncPluginCode,
+        settings.syncPluginSettings,
+        settings.excludePatterns,
+    ]);
 }
 
 /** Bytes an action moves, as far as known, to weigh it in the progress bar. */

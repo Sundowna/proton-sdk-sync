@@ -58,6 +58,10 @@ describe('isPluginCodePath', () => {
         assert.equal(isPluginCodePath('.obsidian/plugins/foo/data.json', CONFIG_DIR), false);
     });
 
+    it('treats a case-varied DATA.JSON as settings too', () => {
+        assert.equal(isPluginCodePath('.obsidian/plugins/foo/DATA.JSON', CONFIG_DIR), false);
+    });
+
     it('is false for community-plugins.json', () => {
         assert.equal(isPluginCodePath('.obsidian/community-plugins.json', CONFIG_DIR), false);
     });

@@ -465,14 +465,14 @@ export class ProtonDriveSyncSettingsTab extends PluginSettingTab {
                         'Off keeps each device’s plugin versions independent, so each device updates its own ' +
                         'plugins; settings can still sync. In a vault shared with other people, plugin code always stays local.',
                     aliases: ['plugin code'],
-                    visible: this.plugin.settings.syncObsidianConfig,
+                    visible: this.plugin.settings.syncObsidianConfig && !this.plugin.settings.remoteFolderSharedBy,
                     control: { type: 'toggle', key: 'syncPluginCode' },
                 },
                 {
                     name: 'Sync plugin settings',
                     desc: 'Plugin `data.json` files; off keeps each plugin’s settings local.',
                     aliases: ['plugin settings'],
-                    visible: this.plugin.settings.syncObsidianConfig,
+                    visible: this.plugin.settings.syncObsidianConfig && !this.plugin.settings.remoteFolderSharedBy,
                     control: { type: 'toggle', key: 'syncPluginSettings' },
                 },
                 {

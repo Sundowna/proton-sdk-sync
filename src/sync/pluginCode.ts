@@ -44,7 +44,7 @@ export function isPluginCodePath(path: string, configDir: string): boolean {
     if (folder === null) {
         return false;
     }
-    return path.slice(folder.length + 1) !== 'data.json';
+    return path.slice(folder.length + 1).toLowerCase() !== 'data.json';
 }
 
 /**
