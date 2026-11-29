@@ -696,3 +696,48 @@ button.proton-sdk-sync-version:hover {
 .pss-stacked-setting .setting-item-control select {
     flex: 1 1 auto;
 }
+
+/* Conflict inbox: groups of copies under their note, wrapping on a phone. */
+
+.pss-conflict-counts {
+    margin-bottom: 0;
+}
+
+.pss-conflict-search .setting-item-control {
+    flex: 1 1 auto;
+}
+
+.pss-conflict-search input {
+    width: 100%;
+}
+
+.pss-conflict-group {
+    margin: var(--size-4-2) 0 var(--size-4-3);
+}
+
+.pss-conflict-group-title {
+    font-weight: var(--font-semibold);
+    overflow-wrap: anywhere;
+}
+
+.pss-conflict-status {
+    color: var(--text-muted);
+    font-weight: var(--font-normal);
+    font-size: var(--font-ui-small);
+}
+
+/* Rows wrap instead of scrolling sideways at a 390 px phone width. */
+.pss-conflict-copy,
+.pss-conflict-record {
+    flex-wrap: wrap;
+}
+
+.pss-conflict-copy .setting-item-control,
+.pss-conflict-record .setting-item-control {
+    flex-wrap: wrap;
+}
+
+.pss-conflict-empty {
+    color: var(--text-muted);
+    overflow-wrap: anywhere;
+}
