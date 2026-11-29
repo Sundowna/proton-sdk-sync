@@ -804,6 +804,16 @@ button.proton-sdk-sync-version:hover {
     gap: var(--size-2-2);
 }
 
+.pss-button-icon {
+    display: inline-flex;
+    align-items: center;
+}
+
+.pss-button-icon .svg-icon {
+    width: 1em;
+    height: 1em;
+}
+
 /* Red tint for the actions that remove something. */
 .pss-conflict-copy .setting-item-control button.mod-destructive,
 .pss-conflict-record .setting-item-control button.mod-destructive {

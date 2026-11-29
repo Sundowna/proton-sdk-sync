@@ -1,5 +1,7 @@
 import { type App, Modal, Notice, Setting, type IconName } from 'obsidian';
 
+import { addButtonIcon } from './buttonIcon';
+
 export type ConfirmOptions = {
     title: string;
     text: string;
@@ -37,7 +39,7 @@ export class ConfirmModal extends Modal {
                     button.setCta();
                 }
                 if (this.options.icon !== undefined) {
-                    button.setIcon(this.options.icon);
+                    addButtonIcon(button, this.options.icon);
                 }
                 button.onClick(async () => {
                     button.setDisabled(true);

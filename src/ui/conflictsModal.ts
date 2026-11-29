@@ -7,6 +7,7 @@ import { isTextPath } from '../sync/media';
 import { basename, isConflictCopyOf, PathFilter } from '../sync/paths';
 import type { ConflictInfo, ConflictReason } from '../sync/types';
 import { compareWithConflictCopy, compareWithDrive } from './compare';
+import { addButtonIcon } from './buttonIcon';
 import { confirmOneSided, resolveKeepingLosingVersion, type OneSidedChoice } from './conflictDecision';
 import { ConfirmModal } from './confirmModal';
 import { outcomeText, REASON_TEXT } from './conflictText';
@@ -260,51 +261,52 @@ export class ConflictsModal extends Modal {
         const setting = new Setting(container).setName(path).setDesc(PENDING_REASON_TEXT[conflict.reason]);
         setting.settingEl.addClass('pss-conflict-pending');
         if (isTextPath(path)) {
-            setting.addButton((button) =>
-                button
-                    .setButtonText('Compare')
-                    .setIcon('git-compare')
-                    .setTooltip('Show what differs between this device and Drive')
-                    .onClick(() => {
-                        if (this.fresh(path)) {
-                            compareWithDrive(this.plugin, path, () => this.render());
-                        }
-                    }),
-            );
+            setting.addButton((button) => {
+                button.setButtonText('Compare');
+                addButtonIcon(button, 'git-compare');
+                button.setTooltip('Show what differs between this device and Drive').onClick(() => {
+                    if (this.fresh(path)) {
+                        compareWithDrive(this.plugin, path, () => this.render());
+                    }
+                });
+                return button;
+            });
         }
         setting
-            .addButton((button) =>
+            .addButton((button) => {
+                button.setButtonText('Keep both');
+                addButtonIcon(button, 'copy');
+                button.setCta().setTooltip('Keeps both versions: the other one becomes a conflict copy');
+                button.onClick(async () => {
+                    if (!this.fresh(path)) {
+                        return;
+                    }
+                    try {
+                        await this.settle(path, 'keep-both');
+                    } catch (error) {
+                        new Notice(
+                            `Could not resolve "${path}": ` + `${error instanceof Error ? error.message : String(error)}`,
+                        );
+                    }
+                });
+                return button;
+            })
+            .addButton((button) => {
+                button.setButtonText('Keep this device');
+                addButtonIcon(button, 'laptop');
                 button
-                    .setButtonText('Keep both')
-                    .setIcon('copy')
-                    .setCta()
-                    .onClick(async () => {
-                        if (!this.fresh(path)) {
-                            return;
-                        }
-                        try {
-                            await this.settle(path, 'keep-both');
-                        } catch (error) {
-                            new Notice(
-                                `Could not resolve "${path}": ` + `${error instanceof Error ? error.message : String(error)}`,
-                            );
-                        }
-                    }),
-            )
-            .addButton((button) =>
-                button
-                    .setButtonText('Keep this device')
-                    .setIcon('laptop')
                     .setTooltip('Keeps this version, and the one on Drive beside it')
-                    .onClick(() => this.confirm(path, 'prefer-local')),
-            )
-            .addButton((button) =>
+                    .onClick(() => this.confirm(path, 'prefer-local'));
+                return button;
+            })
+            .addButton((button) => {
+                button.setButtonText('Keep Drive');
+                addButtonIcon(button, 'cloud');
                 button
-                    .setButtonText('Keep Drive')
-                    .setIcon('cloud')
                     .setTooltip('Keeps the Drive version, and this device’s beside it')
-                    .onClick(() => this.confirm(path, 'prefer-remote')),
-            );
+                    .onClick(() => this.confirm(path, 'prefer-remote'));
+                return button;
+            });
     }
 
     /** Ask before dropping a version, since a click here writes; see {@link confirmOneSided}. */
@@ -396,41 +398,46 @@ export class ConflictsModal extends Modal {
             );
         setting.settingEl.addClass('pss-conflict-copy');
         if (group.noteExists && isTextPath(group.notePath) && isTextPath(copy.path)) {
-            setting.addButton((button) =>
-                button
-                    .setButtonText('Compare')
-                    .setIcon('git-compare')
-                    .setTooltip('Show what differs between the note and its conflict copy')
-                    .onClick(() => {
-                        if (!this.fresh(copy.path)) {
-                            return;
-                        }
-                        this.close();
-                        compareWithConflictCopy(this.app, group.notePath, copy.path);
-                    }),
-            );
+            setting.addButton((button) => {
+                button.setButtonText('Compare');
+                addButtonIcon(button, 'git-compare');
+                button.setTooltip('Show what differs between the note and its conflict copy').onClick(() => {
+                    if (!this.fresh(copy.path)) {
+                        return;
+                    }
+                    this.close();
+                    compareWithConflictCopy(this.app, group.notePath, copy.path);
+                });
+                return button;
+            });
         }
         if (this.app.vault.getFileByPath(group.notePath)) {
-            setting.addButton((button) =>
-                button.setButtonText('Open note').setIcon('file-text').onClick(() => {
+            setting.addButton((button) => {
+                button.setButtonText('Open note');
+                addButtonIcon(button, 'file-text');
+                button.setTooltip('Open the note this copy belongs to').onClick(() => {
                     this.close();
                     void this.openPath(group.notePath);
-                }),
-            );
+                });
+                return button;
+            });
         }
         if (this.app.vault.getFileByPath(copy.path)) {
-            setting.addButton((button) =>
-                button.setButtonText('Open copy').setIcon('copy').onClick(() => {
+            setting.addButton((button) => {
+                button.setButtonText('Open copy');
+                addButtonIcon(button, 'copy');
+                button.setTooltip('Open the conflict copy').onClick(() => {
                     this.close();
                     void this.openPath(copy.path);
-                }),
-            );
+                });
+                return button;
+            });
         }
         const lastRemaining = !group.noteExists && group.copies.length === 1;
         setting.addButton((button) => {
+            button.setButtonText('Move to trash');
+            addButtonIcon(button, 'trash-2');
             button
-                .setButtonText('Move to trash')
-                .setIcon('trash-2')
                 .setDestructive()
                 .setTooltip(
                     lastRemaining
@@ -439,18 +446,20 @@ export class ConflictsModal extends Modal {
                 )
                 .setDisabled(lastRemaining)
                 .onClick(() => this.trashCopy(group, copy.path));
+            return button;
         });
         // Forgetting drops the history entry only; the file stays. A copy
         // found on its own, such as one made on another device, has none.
         if (copy.record) {
             const entry: ConflictRecord = copy.record;
-            setting.addButton((button) =>
-                button
-                    .setButtonText('Forget')
-                    .setIcon('eraser')
-                    .setTooltip('Remove only the history entry; the file stays.')
-                    .onClick(() => void this.forget(entry)),
-            );
+            setting.addButton((button) => {
+                button.setButtonText('Forget');
+                addButtonIcon(button, 'eraser');
+                button.setTooltip('Remove only the history entry; the file stays.').onClick(() => {
+                    void this.forget(entry);
+                });
+                return button;
+            });
         }
     }
 
@@ -531,11 +540,12 @@ export class ConflictsModal extends Modal {
         const bar = new Setting(container)
             .setName('Settled conflicts')
             .setDesc('Conflicts this device has seen, newest first. Only the most recent 200 are kept.');
-        bar.addButton((button) =>
+        bar.addButton((button) => {
+            button.setButtonText('Clear history');
+            addButtonIcon(button, 'trash-2');
             button
-                .setButtonText('Clear history')
-                .setIcon('trash-2')
                 .setDestructive()
+                .setTooltip('Remove every settled entry; the files stay.')
                 .onClick(() => {
                     new ConfirmModal(this.app, {
                         title: 'Clear the settled-conflict history?',
@@ -550,8 +560,9 @@ export class ConflictsModal extends Modal {
                             this.render();
                         },
                     }).open();
-                }),
-        );
+                });
+            return button;
+        });
         // A record a live copy still represents is settled from the copies
         // above; showing it again would list the same conflict twice.
         const live = new Set(this.groups.flatMap((group) => group.copies.map((copy) => copy.path)));
@@ -599,22 +610,24 @@ export class ConflictsModal extends Modal {
         setting.settingEl.addClass('pss-conflict-record');
 
         if (vault.getFileByPath(record.path)) {
-            setting.addButton((button) =>
-                button.setButtonText('Open').setIcon('file-text').onClick(() => {
+            setting.addButton((button) => {
+                button.setButtonText('Open');
+                addButtonIcon(button, 'file-text');
+                button.setTooltip('Open the note').onClick(() => {
                     this.close();
                     void this.openPath(record.path);
-                }),
-            );
+                });
+                return button;
+            });
         }
-        setting.addButton((button) =>
-            button
-                .setButtonText('Forget')
-                .setIcon('eraser')
-                .setTooltip('Remove from history; the files stay')
-                .onClick(() => {
-                    this.forget(record);
-                }),
-        );
+        setting.addButton((button) => {
+            button.setButtonText('Forget');
+            addButtonIcon(button, 'eraser');
+            button.setTooltip('Remove from history; the files stay').onClick(() => {
+                this.forget(record);
+            });
+            return button;
+        });
     }
 }
 
