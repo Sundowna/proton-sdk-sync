@@ -242,8 +242,8 @@ export class ConflictsModal extends Modal {
         if (isTextPath(path)) {
             setting.addButton((button) =>
                 button
-                    .setIcon('git-compare')
                     .setButtonText('Compare')
+                    .setIcon('git-compare')
                     .setTooltip('Show what differs between this device and Drive')
                     .onClick(() => {
                         if (this.fresh(path)) {
@@ -255,8 +255,8 @@ export class ConflictsModal extends Modal {
         setting
             .addButton((button) =>
                 button
-                    .setIcon('copy')
                     .setButtonText('Keep both')
+                    .setIcon('copy')
                     .setCta()
                     .onClick(async () => {
                         if (!this.fresh(path)) {
@@ -273,15 +273,15 @@ export class ConflictsModal extends Modal {
             )
             .addButton((button) =>
                 button
-                    .setIcon('laptop')
                     .setButtonText('Keep this device')
+                    .setIcon('laptop')
                     .setTooltip('Keeps this version, and the one on Drive beside it')
                     .onClick(() => this.confirm(path, 'prefer-local')),
             )
             .addButton((button) =>
                 button
-                    .setIcon('cloud')
                     .setButtonText('Keep Drive')
+                    .setIcon('cloud')
                     .setTooltip('Keeps the Drive version, and this device’s beside it')
                     .onClick(() => this.confirm(path, 'prefer-remote')),
             );
@@ -376,8 +376,8 @@ export class ConflictsModal extends Modal {
         if (group.noteExists && isTextPath(group.notePath) && isTextPath(copy.path)) {
             setting.addButton((button) =>
                 button
-                    .setIcon('git-compare')
                     .setButtonText('Compare')
+                    .setIcon('git-compare')
                     .setTooltip('Show what differs between the note and its conflict copy')
                     .onClick(() => {
                         if (!this.fresh(copy.path)) {
@@ -390,7 +390,7 @@ export class ConflictsModal extends Modal {
         }
         if (this.app.vault.getFileByPath(group.notePath)) {
             setting.addButton((button) =>
-                button.setIcon('file-text').setButtonText('Open note').onClick(() => {
+                button.setButtonText('Open note').setIcon('file-text').onClick(() => {
                     this.close();
                     void this.openPath(group.notePath);
                 }),
@@ -398,7 +398,7 @@ export class ConflictsModal extends Modal {
         }
         if (this.app.vault.getFileByPath(copy.path)) {
             setting.addButton((button) =>
-                button.setIcon('copy').setButtonText('Open copy').onClick(() => {
+                button.setButtonText('Open copy').setIcon('copy').onClick(() => {
                     this.close();
                     void this.openPath(copy.path);
                 }),
@@ -407,8 +407,8 @@ export class ConflictsModal extends Modal {
         const lastRemaining = !group.noteExists && group.copies.length === 1;
         setting.addButton((button) => {
             button
-                .setIcon('trash-2')
                 .setButtonText('Move to trash')
+                .setIcon('trash-2')
                 .setDestructive()
                 .setTooltip(
                     lastRemaining
@@ -424,8 +424,8 @@ export class ConflictsModal extends Modal {
             const entry: ConflictRecord = copy.record;
             setting.addButton((button) =>
                 button
-                    .setIcon('eraser')
                     .setButtonText('Forget')
+                    .setIcon('eraser')
                     .setTooltip('Remove only the history entry; the file stays.')
                     .onClick(() => void this.forget(entry)),
             );
@@ -574,7 +574,7 @@ export class ConflictsModal extends Modal {
 
         if (vault.getFileByPath(record.path)) {
             setting.addButton((button) =>
-                button.setIcon('file-text').setButtonText('Open').onClick(() => {
+                button.setButtonText('Open').setIcon('file-text').onClick(() => {
                     this.close();
                     void this.openPath(record.path);
                 }),
