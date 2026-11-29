@@ -42,6 +42,14 @@ describe('ConflictHistory', () => {
         assert.equal(log.entries().at(-1)?.path, '5.md');
     });
 
+    it('does not record a deferred conflict as settled history', async () => {
+        const vault = new MemoryVault();
+        const log = history(vault);
+        await log.add({ path: 'waiting.md', reason: 'both-modified', outcome: 'deferred' });
+        await log.add({ path: 'settled.md', reason: 'both-modified', outcome: 'kept-local' });
+        assert.deepEqual(log.entries().map((record) => record.path), ['settled.md']);
+    });
+
     it('removes one entry, or all of them', async () => {
         const vault = new MemoryVault();
         const log = history(vault);

@@ -40,6 +40,7 @@ export class ConflictsModal extends Modal {
     private groups: InboxGroup[] = [];
     private activeTab: 'waiting' | 'copies' | 'history' = 'waiting';
     private tabChosen = false;
+    private focusTabOnRender = false;
     private pendingByPath = new Map<string, ConflictInfo>();
     private listEl: HTMLElement | null = null;
     private searchInput: HTMLInputElement | null = null;
@@ -77,6 +78,9 @@ export class ConflictsModal extends Modal {
     private render(): void {
         const { contentEl } = this;
         const hadSearchFocus = this.searchInput !== null && this.searchInput.ownerDocument.activeElement === this.searchInput;
+        const searchSelection = hadSearchFocus
+            ? ([this.searchInput?.selectionStart ?? 0, this.searchInput?.selectionEnd ?? 0] as const)
+            : null;
         contentEl.empty();
         const runtime = getRuntime();
         const pending = runtime.state.conflicts();
@@ -116,6 +120,12 @@ export class ConflictsModal extends Modal {
         this.renderList();
         if (hadSearchFocus) {
             this.searchInput?.focus();
+            if (searchSelection !== null) {
+                this.searchInput?.setSelectionRange(searchSelection[0], searchSelection[1]);
+            }
+        } else if (this.focusTabOnRender) {
+            this.focusTabOnRender = false;
+            this.contentEl.querySelector<HTMLButtonElement>('.pss-conflict-tab.is-active')?.focus();
         }
     }
 
@@ -125,15 +135,18 @@ export class ConflictsModal extends Modal {
         counts: { waiting: number; copies: number; history: number },
     ): void {
         const tabs = container.createDiv({ cls: 'pss-conflict-tabs' });
+        tabs.setAttribute('role', 'tablist');
         const tab = (id: 'waiting' | 'copies' | 'history', label: string, count: number): void => {
             const button = tabs.createEl('button', {
                 cls: 'pss-conflict-tab',
                 text: `${label} (${count})`,
             });
+            button.setAttribute('role', 'tab');
             button.toggleClass('is-active', this.activeTab === id);
-            button.setAttribute('aria-pressed', String(this.activeTab === id));
+            button.setAttribute('aria-selected', String(this.activeTab === id));
             button.onclick = () => {
                 this.activeTab = id;
+                this.focusTabOnRender = true;
                 this.render();
             };
         };
@@ -173,7 +186,14 @@ export class ConflictsModal extends Modal {
             (group) =>
                 needle === '' ||
                 group.notePath.toLowerCase().includes(needle) ||
-                group.devices.some((device) => device.toLowerCase().includes(needle)),
+                group.devices.some((device) => device.toLowerCase().includes(needle)) ||
+                group.copies.some((copy) => copy.path.toLowerCase().includes(needle)) ||
+                group.records.some(
+                    (record) =>
+                        record.reason.toLowerCase().includes(needle) ||
+                        record.outcome.toLowerCase().includes(needle) ||
+                        (record.copyPath ?? '').toLowerCase().includes(needle),
+                ),
         );
         if (shown.length === 0 && needle !== '') {
             listEl.createEl('p', {
@@ -333,7 +353,9 @@ export class ConflictsModal extends Modal {
         }
         container.createEl('p', {
             cls: 'proton-sdk-sync-muted',
-            text: 'The other versions kept beside their notes, newest first. Compare one with its note, then trash it or forget it.',
+            text:
+                'The other versions kept beside their notes, newest first. A group can hold more than one copy. ' +
+                'Compare one with its note, then trash it or forget it.',
         });
         for (const group of groups) {
             this.renderCopyGroup(container, group);
@@ -494,6 +516,7 @@ export class ConflictsModal extends Modal {
             text: `"${record.path}" leaves the list of settled conflicts. The note and any conflict copy stay where they are.`,
             action: 'Remove',
             icon: 'eraser',
+            destructive: true,
             run: async () => {
                 await getRuntime().conflictHistory.remove(record);
                 new Notice(`Removed "${record.path}" from the history. The files are untouched.`);
@@ -583,10 +606,11 @@ export class ConflictsModal extends Modal {
                 }),
             );
         }
-        setting.addExtraButton((button) =>
+        setting.addButton((button) =>
             button
-                .setIcon('x')
-                .setTooltip('Remove from history')
+                .setButtonText('Forget')
+                .setIcon('eraser')
+                .setTooltip('Remove from history; the files stay')
                 .onClick(() => {
                     this.forget(record);
                 }),

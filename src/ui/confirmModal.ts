@@ -30,7 +30,12 @@ export class ConfirmModal extends Modal {
         new Setting(this.contentEl)
             .addButton((button) => button.setButtonText('Cancel').onClick(() => this.close()))
             .addButton((button) => {
-                button.setButtonText(this.options.action).setCta();
+                button.setButtonText(this.options.action);
+                if (this.options.destructive === true) {
+                    button.setDestructive();
+                } else {
+                    button.setCta();
+                }
                 if (this.options.icon !== undefined) {
                     button.setIcon(this.options.icon);
                 }

@@ -3526,7 +3526,10 @@ export class SyncEngine {
         }
         let enabled: unknown;
         try {
-            enabled = JSON.parse(await this.vault.readText(path));
+            const text = await this.vault.readText(path);
+            // Obsidian accepts a BOM at the start of this file; JSON.parse
+            // does not. A BOM'd list must not make the self-heal skip.
+            enabled = JSON.parse(text.charCodeAt(0) === 0xfeff ? text.slice(1) : text);
         } catch (error) {
             this.logger.warn(`Could not read "${path}" to check this plugin is still enabled`, error);
             return;

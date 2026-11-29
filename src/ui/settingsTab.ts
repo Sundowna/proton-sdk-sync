@@ -3,7 +3,7 @@ import { App, debounce, Notice, Platform, PluginSettingTab, type Setting, type S
 import type ProtonDriveSyncPlugin from '../main';
 import { MIN_POLL_SECONDS } from '../settings';
 import { MAX_SHARE_EXPIRY_DAYS } from '../sync/pdfShare';
-import { checkExcludePatterns } from '../sync/paths';
+import { checkExcludePatterns, conflictCopyInfo } from '../sync/paths';
 import type { ConflictPolicy } from '../sync/types';
 import { setLogShowsNames, type LogLevel } from '../util/logger';
 import { ConflictsModal } from './conflictsModal';
@@ -399,6 +399,12 @@ export class ProtonDriveSyncSettingsTab extends PluginSettingTab {
     private conflictsGroup(): SettingDefinitionItem {
         const policy = this.plugin.settings.conflictPolicy;
         const conflicts = getRuntime().state.conflicts().length;
+        const copies = this.app.vault.getFiles().filter((file) => conflictCopyInfo(file.path) !== null).length;
+        const settled = getRuntime().conflictHistory.entries().length;
+        const backlog =
+            conflicts > 0 || copies > 0 || settled > 0
+                ? `${conflicts} waiting · ${copies} conflict ${copies === 1 ? 'copy' : 'copies'} · ${settled} settled.`
+                : 'Waiting files, conflict copies and settled history in one place.';
 
         return {
             type: 'group',
@@ -424,10 +430,7 @@ export class ProtonDriveSyncSettingsTab extends PluginSettingTab {
                 },
                 {
                     name: 'Review conflicts',
-                    desc:
-                        conflicts > 0
-                            ? `${conflicts} file${conflicts === 1 ? '' : 's'} waiting on a decision.`
-                            : 'Waiting files, conflict copies and settled history in one place.',
+                    desc: backlog,
                     render: (setting) => {
                         setting.addButton((button) =>
                             button
