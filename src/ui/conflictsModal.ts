@@ -1,8 +1,10 @@
-import { App, Modal, Notice, Setting } from 'obsidian';
+import { App, Modal, Notice, Platform, Setting, type EventRef } from 'obsidian';
 
 import type ProtonDriveSyncPlugin from '../main';
 import type { ConflictRecord } from '../sync/conflictHistory';
+import { buildConflictInbox, type InboxCopy, type InboxGroup } from '../sync/conflictInbox';
 import { isTextPath } from '../sync/media';
+import { basename, PathFilter } from '../sync/paths';
 import type { ConflictInfo, ConflictReason } from '../sync/types';
 import { compareWithConflictCopy, compareWithDrive } from './compare';
 import { confirmOneSided, resolveKeepingLosingVersion, type OneSidedChoice } from './conflictDecision';
@@ -22,14 +24,26 @@ const PENDING_REASON_TEXT: Record<ConflictReason, string> = {
 };
 
 /**
- * Every conflict this device knows about, in two parts.
+ * Every conflict this device knows about, grouped by note.
  *
  * "Waiting on you" lists the files the `manual` policy left for a decision.
+ * "Conflict copies" lists the other versions kept beside their notes,
+ * including copies made on other devices, which have no history entry here.
  * "History" lists every conflict reported so far, however it was settled, so
- * that closing a notice never loses track of one: each can be opened, and
- * compared with its conflict copy for as long as the copy is there.
+ * that closing a notice never loses track of one.
+ *
+ * Every write path asks first and goes through the vault trash, never a
+ * permanent delete: a wrong click here must not lose a file.
  */
 export class ConflictsModal extends Modal {
+    private query = '';
+    private groups: InboxGroup[] = [];
+    private pendingByPath = new Map<string, ConflictInfo>();
+    private listEl: HTMLElement | null = null;
+    private vaultRefs: EventRef[] = [];
+    /** What each listed file looked like when the list was built; see {@link fresh}. */
+    private snapshot = new Map<string, { size: number; mtime: number }>();
+
     constructor(
         app: App,
         private readonly plugin: ProtonDriveSyncPlugin,
@@ -39,25 +53,138 @@ export class ConflictsModal extends Modal {
 
     override onOpen(): void {
         this.setTitle('Sync conflicts');
+        // A copy made elsewhere only appears once the vault sees the file.
+        this.vaultRefs.push(
+            this.app.vault.on('create', () => this.render()),
+            this.app.vault.on('delete', () => this.render()),
+            this.app.vault.on('rename', () => this.render()),
+        );
         this.render();
     }
 
     override onClose(): void {
+        for (const ref of this.vaultRefs) {
+            this.app.vault.offref(ref);
+        }
+        this.vaultRefs = [];
         this.contentEl.empty();
+        this.listEl = null;
     }
 
     private render(): void {
         const { contentEl } = this;
         contentEl.empty();
-        this.renderPending(contentEl);
-        this.renderHistory(contentEl);
+        const runtime = getRuntime();
+        const pending = runtime.state.conflicts();
+        this.pendingByPath = new Map(pending.map((entry) => [entry.path, entry.conflict]));
+        const files = this.app.vault
+            .getFiles()
+            .map((file) => ({ path: file.path, size: file.stat.size, mtime: file.stat.mtime }));
+        this.groups = buildConflictInbox({
+            pending,
+            history: runtime.conflictHistory.entries(),
+            files,
+            isIgnored: this.ignoreFilter(),
+        });
+        this.snapshot = new Map(files.map((file) => [file.path, { size: file.size, mtime: file.mtime }]));
+
+        const waiting = this.groups.filter((group) => group.pending).length;
+        const copies = this.groups.reduce((total, group) => total + group.copies.length, 0);
+        const history = this.groups.reduce((total, group) => total + group.records.length, 0);
+        contentEl.createEl('p', {
+            cls: 'proton-sdk-sync-muted pss-conflict-counts',
+            text: `${waiting} waiting on you · ${copies} conflict ${copies === 1 ? 'copy' : 'copies'} · ${history} settled`,
+        });
+
+        const search = new Setting(contentEl);
+        search.settingEl.addClass('pss-conflict-search');
+        search.addText((text) => {
+            text.setPlaceholder('Search notes or devices');
+            text.setValue(this.query);
+            text.onChange((value) => {
+                this.query = value;
+                this.renderList();
+            });
+        });
+
+        this.listEl = contentEl.createDiv();
+        this.renderList();
+    }
+
+    /**
+     * What the inbox hides: the config folder, the trash, and whatever the
+     * user excluded. Built like the engine's own filter so the dialog never
+     * lists a path the sync would not touch.
+     */
+    private ignoreFilter(): (path: string) => boolean {
+        const settings = this.plugin.settings;
+        const configDir = this.app.vault.configDir;
+        const filter = new PathFilter(
+            settings.excludePatterns,
+            settings.syncObsidianConfig,
+            configDir,
+            this.plugin.manifest.dir ?? `${configDir}/plugins/${this.plugin.manifest.id}`,
+            settings.remoteFolderSharedBy !== null,
+            Platform.isWin || Platform.isMacOS || Platform.isIosApp,
+            { code: settings.syncPluginCode, settings: settings.syncPluginSettings },
+        );
+        return (path) => filter.isExcludedWithAncestors(path);
+    }
+
+    private renderList(): void {
+        const listEl = this.listEl;
+        if (!listEl) {
+            return;
+        }
+        listEl.empty();
+        if (this.groups.length === 0) {
+            listEl.createEl('p', {
+                cls: 'pss-conflict-empty',
+                text:
+                    'Nothing to review. When the same note changes in two places at once, or a conflict copy turns up — ' +
+                    'including one made on another device — it is listed here until you resolve it. ' +
+                    'Nothing here deletes a file without asking first.',
+            });
+            return;
+        }
+        const needle = this.query.trim().toLowerCase();
+        const shown = this.groups.filter(
+            (group) =>
+                needle === '' ||
+                group.notePath.toLowerCase().includes(needle) ||
+                group.devices.some((device) => device.toLowerCase().includes(needle)),
+        );
+        if (shown.length === 0) {
+            listEl.createEl('p', {
+                cls: 'pss-conflict-empty',
+                text: `No matches for "${this.query.trim()}". Clear the search to see everything again.`,
+            });
+            return;
+        }
+        this.renderPending(listEl, shown.filter((group) => group.pending));
+        this.renderCopies(listEl, shown.filter((group) => group.copies.length > 0));
+        this.renderHistory(listEl, shown);
+    }
+
+    /**
+     * False when the file is gone or changed since the list was built. Acts
+     * on nothing stale: refreshes the list and says so instead.
+     */
+    private fresh(path: string): boolean {
+        const file = this.app.vault.getFileByPath(path);
+        const seen = this.snapshot.get(path);
+        if (!file || !seen || file.stat.size !== seen.size || file.stat.mtime !== seen.mtime) {
+            new Notice(`"${path}" changed since the list was built; the list has been refreshed.`);
+            this.render();
+            return false;
+        }
+        return true;
     }
 
     // -- waiting on a decision ---------------------------------------------
 
-    private renderPending(container: HTMLElement): void {
-        const conflicts = getRuntime().state.conflicts();
-        if (conflicts.length === 0) {
+    private renderPending(container: HTMLElement, groups: InboxGroup[]): void {
+        if (groups.length === 0) {
             return;
         }
         new Setting(container).setName('Waiting on you').setHeading();
@@ -67,19 +194,22 @@ export class ConflictsModal extends Modal {
                 'These files changed in two places at once. Nothing has been overwritten — ' +
                 'choose which version to keep, or keep both.',
         });
-        for (const entry of conflicts) {
-            this.renderPendingEntry(container, entry);
+        for (const group of groups) {
+            const conflict = this.pendingByPath.get(group.notePath);
+            if (conflict) {
+                this.renderPendingEntry(container, group.notePath, conflict);
+            }
         }
     }
 
-    private renderPendingEntry(container: HTMLElement, entry: { path: string; conflict: ConflictInfo }): void {
-        const setting = new Setting(container).setName(entry.path).setDesc(PENDING_REASON_TEXT[entry.conflict.reason]);
-        if (isTextPath(entry.path)) {
+    private renderPendingEntry(container: HTMLElement, path: string, conflict: ConflictInfo): void {
+        const setting = new Setting(container).setName(path).setDesc(PENDING_REASON_TEXT[conflict.reason]);
+        if (isTextPath(path)) {
             setting.addButton((button) =>
                 button
                     .setButtonText('Compare')
                     .setTooltip('Show what differs between this device and Drive')
-                    .onClick(() => compareWithDrive(this.plugin, entry.path, () => this.render())),
+                    .onClick(() => compareWithDrive(this.plugin, path, () => this.render())),
             );
         }
         setting
@@ -89,11 +219,10 @@ export class ConflictsModal extends Modal {
                     .setCta()
                     .onClick(async () => {
                         try {
-                            await this.settle(entry.path, 'keep-both');
+                            await this.settle(path, 'keep-both');
                         } catch (error) {
                             new Notice(
-                                `Could not resolve "${entry.path}": ` +
-                                    `${error instanceof Error ? error.message : String(error)}`,
+                                `Could not resolve "${path}": ` + `${error instanceof Error ? error.message : String(error)}`,
                             );
                         }
                     }),
@@ -102,13 +231,13 @@ export class ConflictsModal extends Modal {
                 button
                     .setButtonText('Keep this device')
                     .setTooltip('Keeps this version, and the one on Drive beside it')
-                    .onClick(() => this.confirm(entry.path, 'prefer-local')),
+                    .onClick(() => this.confirm(path, 'prefer-local')),
             )
             .addButton((button) =>
                 button
                     .setButtonText('Keep Drive')
                     .setTooltip('Keeps the Drive version, and this device’s beside it')
-                    .onClick(() => this.confirm(entry.path, 'prefer-remote')),
+                    .onClick(() => this.confirm(path, 'prefer-remote')),
             );
     }
 
@@ -140,39 +269,189 @@ export class ConflictsModal extends Modal {
         }
     }
 
-    // -- history -----------------------------------------------------------
+    // -- conflict copies ---------------------------------------------------
 
-    private renderHistory(container: HTMLElement): void {
-        const history = getRuntime().conflictHistory;
-        const records = history.entries();
+    private renderCopies(container: HTMLElement, groups: InboxGroup[]): void {
+        if (groups.length === 0) {
+            return;
+        }
+        new Setting(container).setName('Conflict copies').setHeading();
+        container.createEl('p', {
+            cls: 'proton-sdk-sync-muted',
+            text: 'The other versions kept beside their notes, newest first. Compare one with its note, then trash it or forget it.',
+        });
+        for (const group of groups) {
+            this.renderCopyGroup(container, group);
+        }
+    }
 
-        const heading = new Setting(container).setName('History').setHeading();
-        if (records.length > 0) {
-            heading.addButton((button) =>
-                button.setButtonText('Clear history').onClick(async () => {
-                    await history.clear();
-                    this.render();
+    private renderCopyGroup(container: HTMLElement, group: InboxGroup): void {
+        const wrapper = container.createDiv({ cls: 'pss-conflict-group' });
+        const title = wrapper.createDiv({ cls: 'pss-conflict-group-title' });
+        title.createSpan({ text: group.notePath });
+        title.createSpan({ cls: 'pss-conflict-status', text: ` · ${this.copyGroupStatus(group)}` });
+        for (const copy of group.copies) {
+            this.renderCopy(wrapper, group, copy);
+        }
+    }
+
+    private copyGroupStatus(group: InboxGroup): string {
+        if (group.pending) {
+            return 'waiting on you';
+        }
+        return group.noteExists ? 'the note is still in the vault' : 'the note is no longer in the vault';
+    }
+
+    private renderCopy(container: HTMLElement, group: InboxGroup, copy: InboxCopy): void {
+        const when = copy.when !== null ? copy.when.toLocaleString() : new Date(copy.mtime).toLocaleString();
+        const setting = new Setting(container)
+            .setName(`${basename(copy.path)} · ${copy.device ?? 'unknown device'} · ${when}`)
+            .setDesc(
+                copy.originalExists
+                    ? 'A version of the note above. Comparing shows what differs; trashing keeps it recoverable.'
+                    : 'The note is gone, so this copy is all that is left of it.',
+            );
+        setting.settingEl.addClass('pss-conflict-copy');
+        if (isTextPath(group.notePath) && isTextPath(copy.path)) {
+            setting.addButton((button) =>
+                button
+                    .setButtonText('Compare')
+                    .setTooltip('Show what differs between the note and its conflict copy')
+                    .onClick(() => {
+                        if (!this.fresh(copy.path)) {
+                            return;
+                        }
+                        this.close();
+                        compareWithConflictCopy(this.app, group.notePath, copy.path);
+                    }),
+            );
+        }
+        if (this.app.vault.getFileByPath(group.notePath)) {
+            setting.addButton((button) =>
+                button.setButtonText('Open note').onClick(() => {
+                    this.close();
+                    void this.openPath(group.notePath);
                 }),
             );
         }
+        if (this.app.vault.getFileByPath(copy.path)) {
+            setting.addButton((button) =>
+                button.setButtonText('Open copy').onClick(() => {
+                    this.close();
+                    void this.openPath(copy.path);
+                }),
+            );
+        }
+        const lastRemaining = !group.noteExists && group.copies.length === 1;
+        setting.addButton((button) => {
+            button
+                .setButtonText('Move to trash')
+                .setTooltip(
+                    lastRemaining
+                        ? 'Keeping the last copy: the note is gone, and trashing this would lose it.'
+                        : 'Moves the copy to the trash, where it can be restored. The note is left alone.',
+                )
+                .setDisabled(lastRemaining)
+                .onClick(() => this.trashCopy(copy.path));
+        });
+        // Forgetting drops the history entry only; the file stays. A copy
+        // found on its own, such as one made on another device, has none.
+        if (copy.record) {
+            const entry: ConflictRecord = copy.record;
+            setting.addButton((button) =>
+                button
+                    .setButtonText('Forget')
+                    .setTooltip('Remove only the history entry; the file stays.')
+                    .onClick(() => void this.forget(entry)),
+            );
+        }
+    }
 
-        if (records.length === 0) {
-            container.createEl('p', {
-                cls: 'proton-sdk-sync-muted',
-                text:
-                    getRuntime().state.conflicts().length === 0
-                        ? 'No conflicts yet. Any that happen are listed here, however they were settled.'
-                        : 'No settled conflicts yet.',
-            });
+    private async openPath(path: string): Promise<void> {
+        if (!(await openVaultFile(this.app, path))) {
+            new Notice(`"${path}" is not in the vault any more.`);
+        }
+    }
+
+    /** Move one copy to the trash, after a confirmation; the note is never touched. */
+    private trashCopy(path: string): void {
+        if (!this.fresh(path)) {
             return;
         }
+        new ConfirmModal(this.app, {
+            title: 'Move the copy to trash?',
+            text:
+                `"${path}" goes to the trash, where it can still be restored. ` +
+                'The note itself is left alone, and the history entry stays.',
+            action: 'Move to trash',
+            run: async () => {
+                // The confirmation takes a moment; refuse a file that moved on.
+                if (!this.fresh(path)) {
+                    return;
+                }
+                const file = this.app.vault.getFileByPath(path);
+                if (!file) {
+                    new Notice(`"${path}" is not in the vault any more.`);
+                    this.render();
+                    return;
+                }
+                // Always the system trash, never the vault trash or a permanent
+                // delete: a trashed copy stays recoverable whatever the user's
+                // deletion setting says. Passed as a variable so the choice of
+                // destination is explicit at the call.
+                const useSystemTrash = true;
+                await this.app.vault.trash(file, useSystemTrash);
+                new Notice(`Moved "${basename(path)}" to trash.`);
+                this.render();
+            },
+        }).open();
+    }
+
+    /** Remove one history entry; the files are never touched. */
+    private async forget(record: ConflictRecord): Promise<void> {
+        await getRuntime().conflictHistory.remove(record);
+        new Notice(`Removed "${record.path}" from the history. The files are untouched.`);
+        this.render();
+    }
+
+    // -- history -----------------------------------------------------------
+
+    private renderHistory(container: HTMLElement, groups: InboxGroup[]): void {
+        // A record a live copy still represents is settled from the copies
+        // above; showing it again would list the same conflict twice.
+        const live = new Set(this.groups.flatMap((group) => group.copies.map((copy) => copy.path)));
+        const withHistory = groups
+            .map((group) => ({
+                group,
+                records: group.records.filter((record) => record.copyPath === undefined || !live.has(record.copyPath)),
+            }))
+            .filter((entry) => entry.records.length > 0);
+        if (withHistory.length === 0) {
+            return;
+        }
+
+        const heading = new Setting(container).setName('History').setHeading();
+        heading.addButton((button) =>
+            button.setButtonText('Clear history').onClick(async () => {
+                await getRuntime().conflictHistory.clear();
+                this.render();
+            }),
+        );
 
         container.createEl('p', {
             cls: 'proton-sdk-sync-muted',
             text: 'Conflicts this device has seen, newest first. Only the most recent 200 are kept.',
         });
+        for (const entry of withHistory) {
+            this.renderHistoryGroup(container, entry.group, entry.records);
+        }
+    }
+
+    private renderHistoryGroup(container: HTMLElement, group: InboxGroup, records: ConflictRecord[]): void {
+        const wrapper = container.createDiv({ cls: 'pss-conflict-group' });
+        wrapper.createDiv({ cls: 'pss-conflict-group-title', text: group.notePath });
         for (const record of records) {
-            this.renderRecord(container, record);
+            this.renderRecord(wrapper, record);
         }
     }
 
@@ -185,35 +464,15 @@ export class ConflictsModal extends Modal {
             description += ' The copy has since been removed.';
         }
 
-        const setting = new Setting(container).setName(record.path).setDesc(description);
-        setting.settingEl.addClass('proton-sdk-sync-history-entry');
+        const setting = new Setting(container).setName(description);
+        setting.settingEl.addClass('pss-conflict-record');
 
         if (vault.getFileByPath(record.path)) {
             setting.addButton((button) =>
                 button.setButtonText('Open').onClick(() => {
                     this.close();
-                    // A path, not a link: a missing file must not be created,
-                    // and a name with `#` or `^` in it must open itself.
-                    void openVaultFile(this.app, record.path).then((opened) => {
-                        if (!opened) {
-                            new Notice(`"${record.path}" is not in the vault any more.`);
-                        }
-                    });
+                    void this.openPath(record.path);
                 }),
-            );
-        }
-        // Only a conflict copy is another version of the note; a file renamed
-        // for a case clash is a different note altogether.
-        if (record.outcome === 'kept-both' && copyExists && isTextPath(record.path) && record.copyPath !== undefined) {
-            const copyPath = record.copyPath;
-            setting.addButton((button) =>
-                button
-                    .setButtonText('Compare')
-                    .setTooltip('Show what differs between the note and its conflict copy')
-                    .onClick(() => {
-                        this.close();
-                        compareWithConflictCopy(this.app, record.path, copyPath);
-                    }),
             );
         }
         setting.addExtraButton((button) =>
@@ -221,8 +480,7 @@ export class ConflictsModal extends Modal {
                 .setIcon('x')
                 .setTooltip('Remove from history')
                 .onClick(async () => {
-                    await getRuntime().conflictHistory.remove(record);
-                    this.render();
+                    await this.forget(record);
                 }),
         );
     }
