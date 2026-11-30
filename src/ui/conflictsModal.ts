@@ -138,11 +138,12 @@ export class ConflictsModal extends Modal {
     ): void {
         const tabs = container.createDiv({ cls: 'pss-conflict-tabs' });
         tabs.setAttribute('role', 'tablist');
-        const tab = (id: 'waiting' | 'copies' | 'history', label: string, count: number): void => {
+        const tab = (id: 'waiting' | 'copies' | 'history', label: string, count: number, hint: string): void => {
             const button = tabs.createEl('button', {
                 cls: 'pss-conflict-tab',
                 text: `${label} (${count})`,
             });
+            button.title = hint;
             button.setAttribute('role', 'tab');
             button.toggleClass('is-active', this.activeTab === id);
             button.setAttribute('aria-selected', String(this.activeTab === id));
@@ -152,9 +153,14 @@ export class ConflictsModal extends Modal {
                 this.render();
             };
         };
-        tab('waiting', 'Waiting on you', counts.waiting);
-        tab('copies', 'Conflict copies', counts.copies);
-        tab('history', 'History', counts.history);
+        // The manual policy is the only source of "needs a decision"; with
+        // automatic policies the count is normally zero, so an always-visible
+        // empty tab would just look like a missing feature.
+        if (counts.waiting > 0 || this.activeTab === 'waiting') {
+            tab('waiting', 'Needs a decision', counts.waiting, 'Files the manual conflict policy left for you.');
+        }
+        tab('copies', 'Conflict copies', counts.copies, 'Versions kept beside their notes by automatic conflict handling.');
+        tab('history', 'Settled conflicts', counts.history, 'How conflicts ended — not the note’s version history.');
     }
 
     /**
@@ -239,8 +245,9 @@ export class ConflictsModal extends Modal {
             container.createEl('p', {
                 cls: 'pss-conflict-empty',
                 text:
-                    'Nothing is waiting on a decision. Conflicts settled automatically are under ' +
-                    'Conflict copies or History.',
+                    'No file needs a decision. Automatic conflict handling keeps versions under ' +
+                    'Conflict copies and records how it settled them under Settled conflicts. ' +
+                    'Only the manual conflict policy leaves files here.',
             });
             return;
         }
@@ -406,7 +413,8 @@ export class ConflictsModal extends Modal {
                     if (!this.fresh(copy.path)) {
                         return;
                     }
-                    this.close();
+                    // Keep the inbox open underneath: closing the diff returns
+                    // here, not to the note or a blank workspace.
                     compareWithConflictCopy(this.app, group.notePath, copy.path);
                 });
                 return button;
