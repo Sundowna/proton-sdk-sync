@@ -9,6 +9,7 @@ import {
     type ProtonDriveEntitiesCache,
 } from '@protontech/drive-sdk';
 import type { Logger } from '../util/logger';
+import { appVersionFor } from './appVersion';
 import { ApiClient, initAccount, type Addresses, type Auth, type Srp } from './account';
 import type { Credentials } from './credentials';
 import { HTTPClient } from './httpClient';
@@ -25,7 +26,7 @@ import { Telemetry } from './telemetry';
  * Proton uses this string to trace and, if necessary, block a specific buggy
  * build — so it names this plugin and nothing else.
  */
-const APP_VERSION = `external-drive-obsidian_sync@${__PLUGIN_VERSION__}-alpha`;
+const APP_VERSION = appVersionFor(__PLUGIN_VERSION__);
 
 /** The auth client id Proton reserves for third-party Drive integrations. */
 const AUTH_CLIENT_ID = 'external-drive';
