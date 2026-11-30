@@ -4,7 +4,7 @@ This project continues [obsidian-proton-sync](https://github.com/MarckFp/obsidia
 Releases before 1.0.0 are that project's; its notes are in its own releases.
 Entries here describe this fork.
 
-## [1.3.0] — 2026-11-29
+## [1.3.0] — 2026-11-30
 
 ### Added
 
@@ -38,6 +38,12 @@ Entries here describe this fork.
   a BOM at the start of a local manifest no longer hides its version.
 - Toggling either plugin switch now starts a sync immediately instead of
   waiting for the next vault event.
+- Opening a markdown file from outside the vault no longer writes a `file:`
+  ghost into the sync state; existing ghosts are dropped on load.
+- The conflict inbox returns from Compare to the inbox, and its tabs separate
+  manual decisions, automatic conflict copies and settled outcomes.
+- A pre-release plugin version no longer produces an invalid Proton client
+  identifier that made every sync fail before it started.
 
 ## [1.2.0] — 2026-11-17
 
