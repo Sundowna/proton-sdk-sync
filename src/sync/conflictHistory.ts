@@ -2,6 +2,7 @@ import type { DataAdapter } from 'obsidian';
 
 import type { Logger } from '../util/logger';
 import type { ConflictEvent } from './engine';
+import { isVaultPath } from './paths';
 
 /** A conflict as it was reported, with when. */
 export type ConflictRecord = ConflictEvent & { time: number };
@@ -39,7 +40,9 @@ export class ConflictHistory {
             }
             const stored: unknown = JSON.parse(await this.adapter.read(this.path));
             this.records = Array.isArray(stored)
-                ? (stored as ConflictRecord[]).filter(isRecord).filter((record) => record.outcome !== 'deferred')
+                ? (stored as ConflictRecord[])
+                      .filter(isRecord)
+                      .filter((record) => record.outcome !== 'deferred' && isVaultPath(record.path))
                 : [];
         } catch (error) {
             this.logger.warn('Could not read the conflict history; starting a new one', error);
@@ -56,7 +59,7 @@ export class ConflictHistory {
         // A deferred conflict is still waiting in the inbox; keeping it here
         // too would duplicate it and, worse, let unresolved entries eat the
         // 200-record cap that only settled conflicts should use.
-        if (event.outcome === 'deferred') {
+        if (event.outcome === 'deferred' || !isVaultPath(event.path)) {
             return;
         }
         this.records.unshift({ ...event, time: this.now() });

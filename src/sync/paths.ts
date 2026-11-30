@@ -23,6 +23,24 @@ export function joinPath(parent: string, name: string): string {
     return parent === '' ? name : `${parent}/${name}`;
 }
 
+/**
+ * Whether a path is a vault-relative path, the only kind the engine may store.
+ *
+ * Obsidian can open a markdown file from outside the vault; its path arrives
+ * as `file:/…` or as an absolute OS path. Those are not vault files and must
+ * never enter the sync state or the retry queue, or a later pass sees a
+ * "deleted remotely" conflict for a file the vault never owned.
+ */
+export function isVaultPath(path: string): boolean {
+    if (path === '' || path.startsWith('/') || path.startsWith('\\') || path.startsWith('file:')) {
+        return false;
+    }
+    if (/^[A-Za-z]:/.test(path) || path.includes('\0')) {
+        return false;
+    }
+    return path.split('/').every((segment) => segment !== '' && segment !== '.' && segment !== '..');
+}
+
 /** Every ancestor of a path, root first, excluding the path itself. */
 export function ancestorPaths(path: string): string[] {
     const segments = path.split('/').slice(0, -1);
@@ -279,6 +297,9 @@ export class PathFilter {
     }
 
     isExcluded(path: string): boolean {
+        if (path !== '' && !isVaultPath(path)) {
+            return true;
+        }
         const alias = aliasKey(path);
         // A segment that reads as an 8.3 short name may be another path's
         // alias on Windows, so nothing about it can be trusted; see

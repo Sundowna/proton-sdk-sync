@@ -50,6 +50,13 @@ describe('ConflictHistory', () => {
         assert.deepEqual(log.entries().map((record) => record.path), ['settled.md']);
     });
 
+    it('does not record a conflict outside the vault', async () => {
+        const vault = new MemoryVault();
+        const log = history(vault);
+        await log.add({ path: 'file:/var/home/ondreu/REVIVE.md', reason: 'deleted-remotely-modified-locally', outcome: 'kept-local' });
+        assert.deepEqual(log.entries(), []);
+    });
+
     it('removes one entry, or all of them', async () => {
         const vault = new MemoryVault();
         const log = history(vault);

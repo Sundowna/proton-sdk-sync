@@ -2,7 +2,7 @@ import type { DataAdapter } from 'obsidian';
 
 import type { Logger } from '../util/logger';
 import { monotonicNow } from './engine/clock';
-import { isWithin, replacePrefix } from './paths';
+import { isVaultPath, isWithin, replacePrefix } from './paths';
 import type { ConflictInfo, SyncBase, SyncRecord } from './types';
 
 const STATE_VERSION = 1;
@@ -201,16 +201,29 @@ export class SyncState {
             this.dirty = true;
         }
         for (const [path, record] of Object.entries(file.records ?? {})) {
+            if (!isVaultPath(path)) {
+                this.logger.warn(`Dropping a sync record outside the vault: ${path}`);
+                this.markDirty();
+                continue;
+            }
             this.records.set(path, record);
             this.nodeUidToPath.set(record.nodeUid, path);
         }
         for (const [path, conflict] of Object.entries(file.conflicts ?? {})) {
+            if (!isVaultPath(path)) {
+                this.markDirty();
+                continue;
+            }
             this.unresolvedConflicts.set(path, conflict);
         }
         for (const [scope, eventId] of Object.entries(file.eventCursors ?? {})) {
             this.eventCursors.set(scope, eventId);
         }
         for (const [path, retry] of Object.entries(file.retries ?? {})) {
+            if (!isVaultPath(path)) {
+                this.markDirty();
+                continue;
+            }
             this.retries.set(path, retry);
         }
         this.lastFullSyncAt = typeof file.lastFullSyncAt === 'number' ? file.lastFullSyncAt : null;
@@ -267,6 +280,10 @@ export class SyncState {
     }
 
     set(record: SyncRecord): void {
+        if (!isVaultPath(record.path)) {
+            this.logger.warn(`Refusing to record a path outside the vault: ${record.path}`);
+            return;
+        }
         const previous = this.records.get(record.path);
         if (previous && previous.nodeUid !== record.nodeUid) {
             this.nodeUidToPath.delete(previous.nodeUid);
@@ -283,6 +300,9 @@ export class SyncState {
     }
 
     setConflict(path: string, conflict: ConflictInfo): void {
+        if (!isVaultPath(path)) {
+            return;
+        }
         this.unresolvedConflicts.set(path, conflict);
         this.markDirty();
     }
@@ -309,6 +329,9 @@ export class SyncState {
 
     /** Move a record with the vault path it describes, keeping the node uid. */
     rename(fromPath: string, toPath: string): void {
+        if (!isVaultPath(toPath)) {
+            return;
+        }
         const record = this.records.get(fromPath);
         if (!record) {
             return;
@@ -384,6 +407,9 @@ export class SyncState {
      * path that was merely held back, by the Wi-Fi setting, say.
      */
     retry(path: string, { backoff = true }: { backoff?: boolean } = {}, now = Date.now()): void {
+        if (!isVaultPath(path)) {
+            return;
+        }
         const previous = this.retries.get(path);
         const attempts = (previous?.attempts ?? 0) + (backoff ? 1 : 0);
         // The first retry goes with the next poll, as a one-off glitch

@@ -96,6 +96,35 @@ describe('SyncState — records', () => {
         assert.equal(state.getByNodeUid('node-2')?.path, 'note.md');
     });
 
+    it('drops records and retries for paths outside the vault on load', async () => {
+        const { state, files } = await loadedState();
+        state.setSynced('note.md', 'node-1', 'file', base('hash-a'));
+        await state.flush();
+        const raw = JSON.parse(files.get(FILE)!) as {
+            records: Record<string, unknown>;
+            retries: Record<string, unknown>;
+            conflicts: Record<string, unknown>;
+        };
+        raw.records['file:/var/home/ondreu/REVIVE.md'] = {
+            path: 'file:/var/home/ondreu/REVIVE.md',
+            nodeUid: 'ghost',
+            type: 'file',
+        };
+        raw.retries ??= {};
+        raw.conflicts ??= {};
+        raw.retries['file:/var/home/ondreu/REVIVE.md'] = { attempts: 3, after: 0 };
+        raw.conflicts['file:/var/home/ondreu/REVIVE.md'] = { detectedAt: 1, reason: 'both-modified' };
+        files.set(FILE, JSON.stringify(raw));
+
+        const reloaded = new SyncState(memoryAdapterFrom(files), FILE, SILENT);
+        await reloaded.load('a@b.c', 'folder-1');
+
+        assert.equal(reloaded.get('note.md')?.nodeUid, 'node-1');
+        assert.equal(reloaded.get('file:/var/home/ondreu/REVIVE.md'), undefined);
+        assert.deepEqual(reloaded.pendingRetries(), []);
+        assert.deepEqual(reloaded.conflicts(), []);
+    });
+
     it('moves a record with a rename, keeping the node uid', async () => {
         const { state } = await loadedState();
         state.setSynced('old.md', 'node-1', 'file', base('hash-a'));

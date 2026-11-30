@@ -14,6 +14,7 @@ import {
     isSafeName,
     isConflictCopyOf,
     isWithin,
+    isVaultPath,
     replacePrefix,
     splitExtension,
     staysInVault,
@@ -505,6 +506,20 @@ describe('PathFilter — plugin code and settings switches', () => {
         assert.equal(filter.isExcludedWithAncestors('.obsidian/plugins/other/main.js'), true);
         assert.equal(filter.isExcludedWithAncestors('.obsidian/plugins/other/data.json'), true);
         assert.equal(filter.isExcluded('.obsidian/appearance.json'), false);
+    });
+});
+
+describe('isVaultPath', () => {
+    it('accepts ordinary vault-relative paths', () => {
+        for (const path of ['note.md', 'Daily/2026-11-30.md', '.obsidian/app.json']) {
+            assert.equal(isVaultPath(path), true, path);
+        }
+    });
+
+    it('rejects paths outside the vault', () => {
+        for (const path of ['', '/var/home/ondreu/REVIVE.md', 'file:/var/home/ondreu/REVIVE.md', 'C:/Users/me/note.md', '../outside.md', 'Notes/../../outside.md', '\\\\server\\share\\note.md']) {
+            assert.equal(isVaultPath(path), false, path);
+        }
     });
 });
 
