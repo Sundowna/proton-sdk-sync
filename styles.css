@@ -696,3 +696,149 @@ button.proton-sdk-sync-version:hover {
 .pss-stacked-setting .setting-item-control select {
     flex: 1 1 auto;
 }
+
+/* Conflict inbox: groups of copies under their note, wrapping on a phone. */
+
+.pss-conflict-counts {
+    margin-bottom: 0;
+}
+
+.pss-conflict-search .setting-item-control {
+    flex: 1 1 auto;
+}
+
+.pss-conflict-search input {
+    width: 100%;
+}
+
+.pss-conflict-group {
+    margin: var(--size-4-2) 0 var(--size-4-3);
+}
+
+.pss-conflict-group-title {
+    font-weight: var(--font-semibold);
+    overflow-wrap: anywhere;
+}
+
+.pss-conflict-status {
+    color: var(--text-muted);
+    font-weight: var(--font-normal);
+    font-size: var(--font-ui-small);
+}
+
+/* Rows wrap instead of scrolling sideways at a 390 px phone width. */
+.pss-conflict-pending,
+.pss-conflict-copy,
+.pss-conflict-record {
+    flex-wrap: wrap;
+}
+
+.pss-conflict-pending .setting-item-control,
+.pss-conflict-copy .setting-item-control,
+.pss-conflict-record .setting-item-control {
+    flex-wrap: wrap;
+}
+
+/* Paths and device names can be one long unbroken string; let them break
+   anywhere instead of pushing the action buttons off the screen. */
+.pss-conflict-pending .setting-item-info,
+.pss-conflict-copy .setting-item-info,
+.pss-conflict-record .setting-item-info {
+    min-width: 0;
+}
+
+.pss-conflict-pending .setting-item-name,
+.pss-conflict-pending .setting-item-description,
+.pss-conflict-copy .setting-item-name,
+.pss-conflict-copy .setting-item-description,
+.pss-conflict-record .setting-item-name,
+.pss-conflict-record .setting-item-description {
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+.pss-conflict-empty {
+    color: var(--text-muted);
+    overflow-wrap: anywhere;
+}
+
+/* The inbox categories are tabs, not stacked headings: only one list is on
+   screen at a time, which keeps a long vault readable. */
+.pss-conflict-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--size-2-1);
+    margin-bottom: var(--size-4-2);
+    border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.pss-conflict-tab {
+    padding: var(--size-2-2) var(--size-4-2);
+    border: 0;
+    border-bottom: 2px solid transparent;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    color: var(--text-muted);
+    font-weight: var(--font-medium);
+    white-space: nowrap;
+}
+
+.pss-conflict-tab:hover {
+    color: var(--text-normal);
+    background: var(--background-modifier-hover);
+}
+
+.pss-conflict-tab.is-active {
+    color: var(--text-accent);
+    border-bottom-color: var(--text-accent);
+}
+
+/* The inbox carries five actions per row; the default modal width wraps them
+   onto two lines. Give it room on desktop and still leave a margin on phones. */
+.modal.pss-conflicts-modal {
+    width: min(760px, 92vw);
+    max-width: 92vw;
+}
+
+/* An icon on every action makes the buttons easier to tell apart than a row
+   of identically shaped labels. Keep them compact: a wrapped row should read
+   as one group, not as buttons spread across the whole dialog. */
+.pss-conflict-pending .setting-item-control,
+.pss-conflict-copy .setting-item-control,
+.pss-conflict-record .setting-item-control {
+    justify-content: flex-start;
+    gap: var(--size-2-1);
+}
+
+.pss-conflict-pending .setting-item-control button,
+.pss-conflict-copy .setting-item-control button,
+.pss-conflict-record .setting-item-control button {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    gap: var(--size-2-1);
+    padding-inline: var(--size-2-2);
+}
+
+.pss-button-icon {
+    display: inline-flex;
+    align-items: center;
+}
+
+.pss-button-icon .svg-icon {
+    width: 1em;
+    height: 1em;
+}
+
+/* Red tint for the actions that remove something. */
+.pss-conflict-copy .setting-item-control button.mod-destructive,
+.pss-conflict-record .setting-item-control button.mod-destructive {
+    color: var(--text-error);
+    border-color: var(--text-error);
+}
+
+.pss-conflict-copy .setting-item-control button.mod-destructive:hover,
+.pss-conflict-record .setting-item-control button.mod-destructive:hover {
+    background: var(--background-modifier-error);
+}

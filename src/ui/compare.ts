@@ -69,6 +69,14 @@ export function compareWithConflictCopy(app: App, originalPath: string, copyPath
                 label: 'Keep the note, delete the copy',
                 keeps: 'removed',
                 run: async () => {
+                    // The note can disappear while the diff is open. Without
+                    // this check the dialog could trash the only surviving
+                    // copy of a note that is gone — the inbox refuses that
+                    // exact case; the compare dialog has to as well.
+                    if (!app.vault.getFileByPath(originalPath)) {
+                        new Notice('The note is gone, so the copy is all that is left of it and stays.');
+                        return;
+                    }
                     await trash(app, copyPath);
                     new Notice(`Kept "${basename(originalPath)}".`);
                 },

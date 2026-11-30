@@ -16,6 +16,8 @@ import { ConflictResolver, MAX_MERGE_BYTES } from './conflicts';
 import type { DeviceRegistry } from './devices';
 import { isTextPath } from './media';
 import { mergeThreeWay } from './merge';
+import { isPluginCodePath } from './pluginCode';
+import { PluginCodeResolver } from './pluginCodeResolver';
 import { DriveIO, sharedWithOthers, type NodeLocation, type RemoteTree, type ShareLink, type UploadSource } from './drive';
 import {
     basename,
@@ -3395,6 +3397,7 @@ export class SyncEngine {
             this.scope.pluginDir,
             this.folderShared,
             this.environment.caseInsensitive === true,
+            { code: settings.syncPluginCode, settings: settings.syncPluginSettings },
         );
     }
 
@@ -3430,6 +3433,7 @@ export class SyncEngine {
                 deviceName: this.settings.deviceName,
                 keepConflictCopies: overrides.keepConflictCopies ?? this.settings.keepConflictCopies,
                 keepLosingSide: overrides.keepLosingSide ?? true,
+                autoMergeBothCreated: this.settings.autoMergeBothCreated,
             },
             this.logger.getLogger('conflicts'),
         );
@@ -3445,7 +3449,7 @@ export class SyncEngine {
      * its default settings, so Drive's established copy wins; one edited on
      * both sides takes the most recent edit.
      */
-    private resolverFor(path: string, reason: ConflictReason): ConflictResolver {
+    private resolverFor(path: string, reason: ConflictReason): ConflictResolver | PluginCodeResolver {
         const override = this.policyOverrides.get(path);
         if (override) {
             return this.createResolver(this.drive!, override);
@@ -3453,10 +3457,27 @@ export class SyncEngine {
         if (!this.filter.isConfigPath(path)) {
             return this.resolver!;
         }
-        return this.createResolver(this.drive!, reason === 'both-created' ? 'prefer-remote' : 'prefer-newest', {
-            keepConflictCopies: false,
-            keepLosingSide: false,
-        });
+        const configResolver = this.createResolver(
+            this.drive!,
+            reason === 'both-created' ? 'prefer-remote' : 'prefer-newest',
+            {
+                keepConflictCopies: false,
+                keepLosingSide: false,
+            },
+        );
+        if (isPluginCodePath(path, this.scope.configDir)) {
+            // Plugin code is the one config class where the newest mtime is not
+            // a version: two devices that update the same plugin to different
+            // releases disagree on every file, and the timestamps say nothing
+            // about which release is newer. Compare the manifests instead.
+            return new PluginCodeResolver(configResolver, {
+                configDir: this.scope.configDir,
+                readLocalTextAt: (target) => this.readLocalTextAt(target),
+                readRemoteTextAt: (target) => this.readRemoteTextAt(target),
+                logger: this.logger.getLogger('plugin-code'),
+            });
+        }
+        return configResolver;
     }
 
     /** The smallest size limit in force on this device, in bytes; Infinity for none. */
@@ -3505,7 +3526,10 @@ export class SyncEngine {
         }
         let enabled: unknown;
         try {
-            enabled = JSON.parse(await this.vault.readText(path));
+            const text = await this.vault.readText(path);
+            // Obsidian accepts a BOM at the start of this file; JSON.parse
+            // does not. A BOM'd list must not make the self-heal skip.
+            enabled = JSON.parse(text.charCodeAt(0) === 0xfeff ? text.slice(1) : text);
         } catch (error) {
             this.logger.warn(`Could not read "${path}" to check this plugin is still enabled`, error);
             return;
@@ -3880,6 +3904,42 @@ export class SyncEngine {
      */
     versionsKey(path: string): string {
         return `${path}@${this.state.get(path)?.base?.remoteRevisionUid ?? ''}`;
+    }
+
+    /**
+     * Read a vault file as text, or null when it is absent or unreadable.
+     *
+     * Used by the plugin-code resolver to compare two manifests; a missing
+     * manifest on either side simply means "no version to compare", not an
+     * error that should stop the sync.
+     */
+    private async readLocalTextAt(path: string): Promise<string | null> {
+        try {
+            return await this.vault.readText(path);
+        } catch {
+            return null;
+        }
+    }
+
+    /**
+     * Read the active Drive revision of a small text file, or null when it is
+     * absent, too large, not UTF-8, or the connection fails. The plugin-code
+     * resolver treats every one of those as "cannot compare versions" and lets
+     * the ordinary conflict policy decide.
+     */
+    private async readRemoteTextAt(path: string): Promise<string | null> {
+        try {
+            const data = await this.readRemoteVersion(path, MAX_MERGE_BYTES);
+            if (data === null) {
+                return null;
+            }
+            const text = new TextDecoder('utf-8', { fatal: true }).decode(data);
+            // A manifest written by a Windows editor may start with a BOM;
+            // JSON.parse rejects it, though every JSON reader accepts it.
+            return text.replace(/^\uFEFF/, '');
+        } catch {
+            return null;
+        }
     }
 
     /**

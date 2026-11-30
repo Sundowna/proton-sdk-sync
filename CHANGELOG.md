@@ -4,6 +4,41 @@ This project continues [obsidian-proton-sync](https://github.com/MarckFp/obsidia
 Releases before 1.0.0 are that project's; its notes are in its own releases.
 Entries here describe this fork.
 
+## [1.3.0] — 2026-11-29
+
+### Added
+
+- **Conflict inbox.** One command or the settings row opens tabs for files
+  waiting on a decision, conflict copies, and settled history. Copies made on
+  another device are discovered from the vault, not only from this device's
+  history; related copies are grouped under their note. Search filters the
+  current tab. Trashing a copy always asks first, uses the system trash, and
+  never removes the last copy of a note that is gone.
+- **Safe merge for notes created twice.** When both devices create the same
+  markdown note and the two bodies differ only by one being a prefix of the
+  other, the longer version is kept without a conflict copy. Off by default
+  under Advanced → “Combine notes created twice”; frontmatter must match.
+- **Plugin code and settings switches.** `syncPluginCode` and
+  `syncPluginSettings` control the two halves of `.obsidian/plugins`
+  separately. Plugin code is large, executable and device-specific; settings
+  are small and usually useful everywhere. In a vault shared with others,
+  plugin code always stays local.
+- **Plugin conflicts settle by version.** When two devices update the same
+  plugin to different releases, the whole plugin folder is taken from the side
+  whose `manifest.json` version is newer, instead of mixing files by mtime.
+
+### Fixed
+
+- A conflict copy whose name was shortened to fit still groups under its real
+  note, and an orphan stays an orphan even when an old history entry names its
+  note.
+- Pre-release versions compare below their release (`1.0.0-beta` < `1.0.0`),
+  so both devices pick the same side.
+- Impossible timestamps in conflict-copy names no longer sort as recent, and
+  a BOM at the start of a local manifest no longer hides its version.
+- Toggling either plugin switch now starts a sync immediately instead of
+  waiting for the next vault event.
+
 ## [1.2.0] — 2026-11-17
 
 ### Added

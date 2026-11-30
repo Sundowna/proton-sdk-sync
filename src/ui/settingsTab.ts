@@ -3,7 +3,7 @@ import { App, debounce, Notice, Platform, PluginSettingTab, type Setting, type S
 import type ProtonDriveSyncPlugin from '../main';
 import { MIN_POLL_SECONDS } from '../settings';
 import { MAX_SHARE_EXPIRY_DAYS } from '../sync/pdfShare';
-import { checkExcludePatterns } from '../sync/paths';
+import { checkExcludePatterns, conflictCopyInfo } from '../sync/paths';
 import type { ConflictPolicy } from '../sync/types';
 import { setLogShowsNames, type LogLevel } from '../util/logger';
 import { ConflictsModal } from './conflictsModal';
@@ -139,8 +139,9 @@ export class ProtonDriveSyncSettingsTab extends PluginSettingTab {
         // Through the plugin rather than straight to disk, so the engine and
         // the logger pick the change up.
         await this.plugin.saveSettings();
-        if (key === 'conflictPolicy') {
-            // The policy's description and the copies toggle depend on it.
+        if (key === 'conflictPolicy' || key === 'syncObsidianConfig') {
+            // The policy's description and the copies toggle depend on it, as
+            // do the plugin code/settings toggles on the config switch.
             this.update();
         }
     }
@@ -398,6 +399,12 @@ export class ProtonDriveSyncSettingsTab extends PluginSettingTab {
     private conflictsGroup(): SettingDefinitionItem {
         const policy = this.plugin.settings.conflictPolicy;
         const conflicts = getRuntime().state.conflicts().length;
+        const copies = this.app.vault.getFiles().filter((file) => conflictCopyInfo(file.path) !== null).length;
+        const settled = getRuntime().conflictHistory.entries().length;
+        const backlog =
+            conflicts > 0 || copies > 0 || settled > 0
+                ? `${conflicts} waiting · ${copies} conflict ${copies === 1 ? 'copy' : 'copies'} · ${settled} settled.`
+                : 'Waiting files, conflict copies and settled history in one place.';
 
         return {
             type: 'group',
@@ -422,12 +429,13 @@ export class ProtonDriveSyncSettingsTab extends PluginSettingTab {
                     },
                 },
                 {
-                    name: `${conflicts} file${conflicts === 1 ? '' : 's'} waiting on a decision`,
-                    visible: conflicts > 0,
+                    name: 'Review conflicts',
+                    desc: backlog,
                     render: (setting) => {
                         setting.addButton((button) =>
                             button
                                 .setButtonText('Review')
+                                .setIcon('git-compare')
                                 .setCta()
                                 .onClick(() => new ConflictsModal(this.app, this.plugin).open()),
                         );
@@ -452,6 +460,23 @@ export class ProtonDriveSyncSettingsTab extends PluginSettingTab {
                         'to each device. Changes there are picked up at every check for Drive changes.',
                     aliases: ['config folder'],
                     control: { type: 'toggle', key: 'syncObsidianConfig' },
+                },
+                {
+                    name: 'Sync plugin code',
+                    desc:
+                        'Code (`main.js`, `styles.css`, `manifest.json`) for installed plugins. ' +
+                        'Off keeps each device’s plugin versions independent, so each device updates its own ' +
+                        'plugins; settings can still sync. In a vault shared with other people, plugin code always stays local.',
+                    aliases: ['plugin code'],
+                    visible: this.plugin.settings.syncObsidianConfig && !this.plugin.settings.remoteFolderSharedBy,
+                    control: { type: 'toggle', key: 'syncPluginCode' },
+                },
+                {
+                    name: 'Sync plugin settings',
+                    desc: 'Plugin `data.json` files; off keeps each plugin’s settings local.',
+                    aliases: ['plugin settings'],
+                    visible: this.plugin.settings.syncObsidianConfig && !this.plugin.settings.remoteFolderSharedBy,
+                    control: { type: 'toggle', key: 'syncPluginSettings' },
                 },
                 {
                     name: 'Exclude',
@@ -577,6 +602,15 @@ export class ProtonDriveSyncSettingsTab extends PluginSettingTab {
                     name: 'Device name',
                     desc: 'Used in conflict copy filenames, so you can tell which device a version came from.',
                     control: { type: 'text', key: 'deviceName' },
+                },
+                {
+                    name: 'Combine notes created twice',
+                    desc:
+                        'When both devices create the same note and one version only adds text at the end, keep the longer ' +
+                        'version instead of making a conflict copy. Applies to Markdown notes with identical frontmatter ' +
+                        'and the merge policy; anything else still waits in the conflict inbox. Off by default.',
+                    aliases: ['daily note', 'both created', 'auto merge'],
+                    control: { type: 'toggle', key: 'autoMergeBothCreated' },
                 },
                 {
                     name: 'Simultaneous transfers',

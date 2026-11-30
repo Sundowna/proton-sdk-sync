@@ -38,7 +38,9 @@ export class ConflictHistory {
                 return;
             }
             const stored: unknown = JSON.parse(await this.adapter.read(this.path));
-            this.records = Array.isArray(stored) ? (stored as ConflictRecord[]).filter(isRecord) : [];
+            this.records = Array.isArray(stored)
+                ? (stored as ConflictRecord[]).filter(isRecord).filter((record) => record.outcome !== 'deferred')
+                : [];
         } catch (error) {
             this.logger.warn('Could not read the conflict history; starting a new one', error);
             this.records = [];
@@ -51,6 +53,12 @@ export class ConflictHistory {
     }
 
     async add(event: ConflictEvent): Promise<void> {
+        // A deferred conflict is still waiting in the inbox; keeping it here
+        // too would duplicate it and, worse, let unresolved entries eat the
+        // 200-record cap that only settled conflicts should use.
+        if (event.outcome === 'deferred') {
+            return;
+        }
         this.records.unshift({ ...event, time: this.now() });
         this.records.length = Math.min(this.records.length, MAX_RECORDS);
         await this.save();

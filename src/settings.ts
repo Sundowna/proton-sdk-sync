@@ -81,6 +81,35 @@ export type PluginSettings = {
     /** Sync `.obsidian/` — appearance, plugins, hotkeys — alongside the notes. */
     syncObsidianConfig: boolean;
     /**
+     * Sync the code of installed plugins (`main.js`, `styles.css`,
+     * `manifest.json` and any other file in a plugin folder except
+     * `data.json`). Off keeps each device's plugin versions independent:
+     * plugins are installed and updated by Obsidian, while their settings can
+     * still follow the vault through {@link syncPluginSettings}.
+     *
+     * Default true, which is the behaviour every configuration had before
+     * this switch existed. A vault where the plugin code is identical on every
+     * device can leave it on; one that updates plugins per device should turn
+     * it off and stop paying for tens of megabytes of code on every change.
+     */
+    syncPluginCode: boolean;
+    /**
+     * Sync plugin settings (`data.json`) when `.obsidian/` is synced. Off
+     * leaves every plugin's settings local to its device. Plugin code is
+     * controlled separately by {@link syncPluginCode}.
+     */
+    syncPluginSettings: boolean;
+    /**
+     * Advanced: combine two notes that were both created at the same path when
+     * one version only adds text at the end of the other. That is the daily
+     * note case: the same template and frontmatter, with one device having
+     * written more of the day. Off by default because, without a common base,
+     * any merge of two independently created notes is a guess; the safe
+     * subset is handled by this switch, and everything else stays a conflict
+     * for the inbox.
+     */
+    autoMergeBothCreated: boolean;
+    /**
      * A pass that would remove more files than this from Drive is held instead,
      * and the user is asked; 0 turns the guard off.
      *
@@ -237,6 +266,9 @@ export const DEFAULT_SETTINGS: PluginSettings = {
     wifiOnly: false,
     excludePatterns: [],
     syncObsidianConfig: true,
+    syncPluginCode: true,
+    syncPluginSettings: true,
+    autoMergeBothCreated: false,
     massDeleteThreshold: 25,
 
     deviceName: '',
