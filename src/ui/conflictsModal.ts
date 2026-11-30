@@ -610,12 +610,15 @@ export class ConflictsModal extends Modal {
         const { vault } = this.app;
         const copyExists = record.copyPath !== undefined && vault.getFileByPath(record.copyPath) !== null;
 
-        let description = `${new Date(record.time).toLocaleString()} · ${capitalise(REASON_TEXT[record.reason])}; ${outcomeText(record)}.`;
+        let description = `${new Date(record.time).toLocaleString()} · ${capitalise(REASON_TEXT[record.reason])}.`;
         if (record.copyPath !== undefined && !copyExists) {
             description += ' The copy has since been removed.';
         }
 
-        const setting = new Setting(container).setName(description);
+        // The outcome is the useful part of a settled conflict ("the edits
+        // were merged"), so make it the row title instead of burying it in a
+        // timestamp paragraph under the note name.
+        const setting = new Setting(container).setName(capitalise(outcomeText(record))).setDesc(description);
         setting.settingEl.addClass('pss-conflict-record');
 
         if (vault.getFileByPath(record.path)) {
