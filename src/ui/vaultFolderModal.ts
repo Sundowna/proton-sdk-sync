@@ -22,12 +22,8 @@ export type VaultFolderOptions = {
     patterns: string[];
     /** Folders a hand-written pattern or a built-in rule already leaves out. */
     locked: string[];
-    /** Whether local copies can be removed right now: the sync has to be running to do it safely. */
-    canRemove: boolean;
     /** Store the new exclusion list. */
     save: (patterns: string[]) => Promise<void>;
-    /** Remove this device's copies of these newly left-out folders; see `SyncEngine.removeLocalCopies`. */
-    removeLocalCopies: (folders: string[]) => Promise<{ removed: number; kept: number }>;
 };
 
 /** Search results drawn at once; a vault with more matches is asked to narrow the search. */
@@ -40,13 +36,14 @@ const MAX_SEARCH_ROWS = 200;
  * folder is the line `Folder/`. Hand-written patterns are kept as they are,
  * and a folder one of them leaves out is shown locked.
  *
- * Leaving a folder out never deletes it anywhere else. When the folder has
- * files on this device, the user is asked whether to keep them here unsynced
- * or to remove this device's copies.
+ * Leaving a folder out never deletes it anywhere: it stays on Drive and on
+ * other devices, and the files already on this device stay here, unsynced.
  */
 export class VaultFolderModal extends Modal {
-    private readonly selection: FolderSelection;
-    private readonly before: FolderSelection;
+    // Not `selection`: Obsidian's Modal keeps the editor selection under that
+    // name and overwrites it when the dialog opens.
+    private readonly ticks: FolderSelection;
+    private readonly ticksBefore: FolderSelection;
     private readonly totals: Map<string, FolderTotals>;
     private readonly expanded = new Set<string>();
     private readonly checkboxes = new Map<string, HTMLInputElement>();
@@ -63,11 +60,11 @@ export class VaultFolderModal extends Modal {
     ) {
         super(app);
         const { folders } = splitExcludePatterns(options.patterns);
-        this.selection = new FolderSelection(options.folders, folders, options.locked);
-        this.before = new FolderSelection(options.folders, folders, options.locked);
+        this.ticks = new FolderSelection(options.folders, folders, options.locked);
+        this.ticksBefore = new FolderSelection(options.folders, folders, options.locked);
         this.totals = folderTotals(options.files);
         // Open on what is already left out, so it does not have to be hunted for.
-        for (const folder of [...this.selection.excludedFolders(), ...options.locked]) {
+        for (const folder of [...this.ticks.excludedFolders(), ...options.locked]) {
             let parent = folder;
             while (parent.includes('/')) {
                 parent = parent.slice(0, parent.lastIndexOf('/'));
@@ -84,8 +81,6 @@ export class VaultFolderModal extends Modal {
     override onClose(): void {
         this.contentEl.empty();
     }
-
-    // -- step one: the tree ------------------------------------------------
 
     private showPicker(): void {
         const { contentEl } = this;
@@ -120,7 +115,7 @@ export class VaultFolderModal extends Modal {
             .addButton((button) => {
                 this.resetButton = button;
                 button.setButtonText('Sync everything').onClick(() => {
-                    this.selection.syncAll();
+                    this.ticks.syncAll();
                     this.refresh();
                 });
             })
@@ -140,7 +135,7 @@ export class VaultFolderModal extends Modal {
         this.treeEl.empty();
         this.checkboxes.clear();
 
-        if (this.selection.childrenOf('').length === 0) {
+        if (this.ticks.childrenOf('').length === 0) {
             this.treeEl.createEl('p', {
                 cls: 'proton-sdk-sync-folders-empty',
                 text: 'This vault has no folders yet. Everything in it syncs.',
@@ -162,7 +157,7 @@ export class VaultFolderModal extends Modal {
 
         let rows = 0;
         const draw = (parent: string, depth: number): void => {
-            for (const folder of this.selection.childrenOf(parent)) {
+            for (const folder of this.ticks.childrenOf(parent)) {
                 if (searching && !shown.has(folder)) {
                     continue;
                 }
@@ -190,7 +185,7 @@ export class VaultFolderModal extends Modal {
     private allFolders(): string[] {
         const all: string[] = [];
         const walk = (parent: string): void => {
-            for (const folder of this.selection.childrenOf(parent)) {
+            for (const folder of this.ticks.childrenOf(parent)) {
                 all.push(folder);
                 walk(folder);
             }
@@ -205,7 +200,7 @@ export class VaultFolderModal extends Modal {
         row.style.setProperty('--proton-sdk-sync-depth', String(depth));
         row.toggleClass('is-match', match);
 
-        const hasChildren = this.selection.childrenOf(folder).length > 0;
+        const hasChildren = this.ticks.childrenOf(folder).length > 0;
         if (hasChildren && !searching) {
             const toggle = row.createEl('button', {
                 cls: 'proton-sdk-sync-folders-toggle clickable-icon',
@@ -229,13 +224,13 @@ export class VaultFolderModal extends Modal {
             row.createSpan({ cls: 'proton-sdk-sync-folders-toggle' });
         }
 
-        const locked = this.selection.isLocked(folder);
+        const locked = this.ticks.isLocked(folder);
         const label = row.createEl('label', { cls: 'proton-sdk-sync-folders-label' });
         const checkbox = label.createEl('input', { type: 'checkbox' });
         checkbox.dataset.folder = folder;
-        checkbox.disabled = !this.selection.canToggle(folder);
+        checkbox.disabled = !this.ticks.canToggle(folder);
         checkbox.addEventListener('change', () => {
-            this.selection.toggle(folder);
+            this.ticks.toggle(folder);
             this.refresh();
         });
         this.checkboxes.set(folder, checkbox);
@@ -245,7 +240,7 @@ export class VaultFolderModal extends Modal {
         let detail: string;
         if (locked) {
             detail = 'Left out by a pattern';
-        } else if (!this.selection.canToggle(folder)) {
+        } else if (!this.ticks.canToggle(folder)) {
             detail = 'Name has * or ?: use a pattern';
         } else if (!this.options.folders.includes(folder)) {
             detail = 'Not on this device';
@@ -270,86 +265,40 @@ export class VaultFolderModal extends Modal {
     /** Bring every tick, the summary and the buttons in line with the selection. */
     private refresh(): void {
         for (const [folder, checkbox] of this.checkboxes) {
-            const check = this.selection.check(folder);
+            const check = this.ticks.check(folder);
             checkbox.checked = check === 'on';
             checkbox.indeterminate = check === 'mixed';
             checkbox.setAttribute('aria-checked', check === 'mixed' ? 'mixed' : String(check === 'on'));
         }
-        const excluded = this.selection.excludedFolders();
+        const excluded = this.ticks.excludedFolders();
         this.summaryEl.setText(describeSkipped(excludedTotals(excluded, this.totals)));
         this.saveButton?.setDisabled(this.busy || !this.changed());
         this.resetButton?.setDisabled(this.busy || excluded.length === 0);
     }
 
     private changed(): boolean {
-        return this.selection.excludedFolders().join('\n') !== this.before.excludedFolders().join('\n');
+        return this.ticks.excludedFolders().join('\n') !== this.ticksBefore.excludedFolders().join('\n');
     }
 
     /** Folders that synced when the dialog opened and are left out now. */
     private newlyExcluded(): string[] {
-        return this.selection.excludedFolders().filter((folder) => this.before.check(folder) !== 'off');
+        return this.ticks.excludedFolders().filter((folder) => this.ticksBefore.check(folder) !== 'off');
     }
 
     private onSave(): void {
         if (this.busy || !this.changed()) {
             return;
         }
-        const leaving = this.newlyExcluded();
-        const local = excludedTotals(leaving, this.totals);
-        if (local.files > 0 && this.options.canRemove) {
-            this.showLocalCopies(leaving, local);
-            return;
-        }
-        void this.apply([]);
+        void this.apply();
     }
 
-    // -- step two: what happens to the copies on this device -----------------
-
-    private showLocalCopies(leaving: string[], local: FolderTotals): void {
-        const { contentEl } = this;
-        contentEl.empty();
-        this.saveButton = null;
-        this.resetButton = null;
-        this.setTitle('Keep the copies on this device?');
-
-        const files = `${local.files.toLocaleString('en-US')} file${local.files === 1 ? '' : 's'}`;
-        const names = leaving.length <= 3 ? leaving.join(', ') : `${leaving.slice(0, 3).join(', ')} and ${leaving.length - 3} more`;
-        contentEl.createEl('p', {
-            text: `${names}: ${files}, ${formatBytes(local.bytes)} on this device. They will stop syncing here.`,
-        });
-        contentEl.createEl('p', {
-            text: 'Either way, nothing is deleted on Proton Drive or on your other devices.',
-        });
-        contentEl.createEl('p', {
-            cls: 'proton-sdk-sync-muted',
-            text:
-                'Removing frees the space on this device. A file changed here that Drive does not have yet is ' +
-                'kept, and removed files go where Obsidian puts deleted files.',
-        });
-
-        new Setting(contentEl)
-            .addButton((button) => button.setButtonText('Back').onClick(() => this.showPicker()))
-            .addButton((button) =>
-                button
-                    .setButtonText('Remove from this device')
-                    .setDestructive()
-                    .onClick(() => void this.apply(leaving)),
-            )
-            .addButton((button) =>
-                button
-                    .setButtonText('Keep on this device')
-                    .setCta()
-                    .onClick(() => void this.apply([])),
-            );
-    }
-
-    private async apply(removeFrom: string[]): Promise<void> {
+    private async apply(): Promise<void> {
         if (this.busy) {
             return;
         }
         this.busy = true;
         this.saveButton?.setDisabled(true);
-        const excluded = this.selection.excludedFolders();
+        const excluded = this.ticks.excludedFolders();
         try {
             const patterns = withExcludedFolders(this.options.patterns, excluded);
             // Only the lines added here are checked: what the user typed is
@@ -360,16 +309,8 @@ export class VaultFolderModal extends Modal {
             }
             await this.options.save(patterns);
             let message = describeSkipped(excludedTotals(excluded, this.totals));
-            if (removeFrom.length === 0 && excludedTotals(this.newlyExcluded(), this.totals).files > 0) {
+            if (excludedTotals(this.newlyExcluded(), this.totals).files > 0) {
                 message += ' Files already on this device stay here, unsynced.';
-            }
-            if (removeFrom.length > 0) {
-                const { removed, kept } = await this.options.removeLocalCopies(removeFrom);
-                message =
-                    `Removed ${removed.toLocaleString('en-US')} file${removed === 1 ? '' : 's'} from this device.` +
-                    (kept > 0
-                        ? ` Kept ${kept.toLocaleString('en-US')} that ${kept === 1 ? 'is' : 'are'} not on Drive as ${kept === 1 ? 'it is' : 'they are'} here.`
-                        : '');
             }
             new Notice(message);
             this.close();
