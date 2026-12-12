@@ -1243,6 +1243,10 @@ export class SyncEngine {
             return;
         }
         const generation = this.generation;
+        // First, before any way out of this pass: it needs only the vault, so
+        // a batch held for the network or for a missing folder cannot leave
+        // the stale records behind for a later one.
+        await this.retireReturning();
         if (this.folderMissing !== null) {
             // The full sync that runs once the folder is back covers these.
             return;
@@ -1255,7 +1259,6 @@ export class SyncEngine {
             return;
         }
 
-        await this.retireReturning();
         paths = await this.cases.settleIn(paths);
 
         this.setStatus('syncing');

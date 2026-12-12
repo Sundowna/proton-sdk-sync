@@ -3287,6 +3287,38 @@ describe('SyncEngine — a folder taken out of scope and brought back', () => {
         assert.equal(vault.read('Archive/Deep/b.md'), 'B');
     });
 
+    it('forgets the stale records even when the pass that follows is held on mobile data', async () => {
+        let metered = false;
+        const vault = new MemoryVault();
+        vault.write('Archive/a.md', 'A');
+        vault.write('note.md', 'stays');
+        const { drive, engine, settings, state, settled } = await setup({
+            vault,
+            settings: { wifiOnly: true },
+            environment: { isMobile: true, isMetered: () => metered },
+        });
+        await settled();
+        settings.excludePatterns = ['Archive/'];
+        engine.updateSettings(settings);
+        await settled();
+        vault.remove('Archive');
+
+        // Included again while on mobile data: the full sync is deferred, and
+        // so is the batch a vault event starts.
+        metered = true;
+        settings.excludePatterns = [];
+        engine.updateSettings(settings);
+        await settled();
+        await engine.syncPath('Archive/a.md');
+        assert.equal(state.get('Archive/a.md'), undefined, 'forgotten by the held batch, not left for a later one');
+        assert.equal(drive.at('Archive/a.md')?.trashed, false);
+
+        metered = false;
+        await engine.syncNow();
+        assert.equal(drive.at('Archive/a.md')?.trashed, false, 'still on Drive');
+        assert.equal(vault.read('Archive/a.md'), 'A', 'and back in the vault');
+    });
+
     it('follows a Drive edit made while the folder was excluded, without a conflict', async () => {
         const { vault, drive, conflicts, setExcludes } = await syncedArchive();
         await setExcludes(['Archive/']);
